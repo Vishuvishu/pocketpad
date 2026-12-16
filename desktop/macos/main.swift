@@ -24,8 +24,29 @@ struct TrackpadPacket: Decodable {
     let drag: Int
 }
 
+enum LookMode: Int {
+    case auto = 0
+    case game3D = 1
+    case desktop = 2
+}
+
 final class InputInjector {
     var sensitivity: Double = 18.0
+    var lookMode: LookMode = .auto {
+        didSet {
+            if lookMode == .desktop {
+                lockedMode = false
+                frozenCount = 0
+                lastLoc = nil
+            } else if lookMode == .game3D {
+                lockedMode = true
+            } else {
+                lockedMode = false
+                frozenCount = 0
+                lastLoc = nil
+            }
+        }
+    }
     private var prevKeys: Set<CGKeyCode> = []
     private var prevLeftDown = false
     private var prevRightDown = false
@@ -217,11 +238,6 @@ final class InputInjector {
 
         for key in desiredKeys.subtracting(prevKeys) {
             postKey(key, down: true)
-            if key == keyEsc || key == keyE {
-                lockedMode = false
-                frozenCount = 0
-                lastLoc = nil
-            }
         }
         for key in prevKeys.subtracting(desiredKeys) {
             postKey(key, down: false)
@@ -274,8 +290,10 @@ final class InputInjector {
     }
 
     private func applyMouseDelta(rawDx: Double, rawDy: Double, allowLockDetection: Bool = true) {
-        remX += rawDx
-        remY += rawDy
+        let clampedDx = min(max(rawDx, -180), 180)
+        let clampedDy = min(max(rawDy, -180), 180)
+        remX += clampedDx
+        remY += clampedDy
         let dx = Int64(remX.rounded(.towardZero))
         let dy = Int64(remY.rounded(.towardZero))
         remX -= Double(dx)
@@ -285,9 +303,11 @@ final class InputInjector {
         let loc = CGEvent(source: nil)?.location ?? CGPoint(x: 400, y: 400)
         let moveType: CGEventType = prevLeftDown ? .leftMouseDragged : (prevRightDown ? .rightMouseDragged : .mouseMoved)
 
-        if !allowLockDetection {
+        if !allowLockDetection || lookMode == .desktop {
             lockedMode = false
             frozenCount = 0
+        } else if lookMode == .game3D {
+            lockedMode = true
         } else if !lockedMode {
             if let prev = lastLoc, hypot(loc.x - prev.x, loc.y - prev.y) < 0.5 {
                 frozenCount += 1
@@ -300,7 +320,8 @@ final class InputInjector {
         }
         lastLoc = loc
 
-        if lockedMode {
+        let useLocked = lockedMode && allowLockDetection && lookMode != .desktop
+        if useLocked {
             if let ev = CGEvent(mouseEventSource: nil, mouseType: moveType, mouseCursorPosition: loc, mouseButton: .left) {
                 ev.setIntegerValueField(.mouseEventDeltaX, value: dx)
                 ev.setIntegerValueField(.mouseEventDeltaY, value: dy)
@@ -354,9 +375,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var listener: NWListener?
     private let injector = InputInjector()
     private var lastPacketTime = Date.distantPast
+    private var lastUIUpdate = Date.distantPast
     private var permTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let savedLook = UserDefaults.standard.integer(forKey: "look_mode")
+        if let mode = LookMode(rawValue: savedLook) {
+            injector.lookMode = mode
+        }
         buildUI()
         injector.startLoop()
         startUDPListener()
@@ -376,7 +402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildUI() {
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 440, height: 310),
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 345),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
@@ -389,46 +415,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let title = NSTextField(labelWithString: "PocketPad — Desktop Receiver")
         title.font = .boldSystemFont(ofSize: 16)
-        title.frame = NSRect(x: 20, y: 266, width: 400, height: 24)
+        title.frame = NSRect(x: 20, y: 301, width: 420, height: 24)
         root.addSubview(title)
 
         ipLabel = NSTextField(labelWithString: "Wi-Fi IP: \(localIPAddresses())  |  UDP Port: 55888")
         ipLabel.isSelectable = true
         ipLabel.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
-        ipLabel.frame = NSRect(x: 20, y: 234, width: 400, height: 22)
+        ipLabel.frame = NSRect(x: 20, y: 270, width: 420, height: 22)
         root.addSubview(ipLabel)
 
         statusLabel = NSTextField(labelWithString: "Status: Waiting for PocketPad mobile app on port 55888...")
-        statusLabel.frame = NSRect(x: 20, y: 204, width: 400, height: 20)
+        statusLabel.frame = NSRect(x: 20, y: 242, width: 420, height: 20)
         root.addSubview(statusLabel)
 
         liveLabel = NSTextField(labelWithString: "Input: Idle")
         liveLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
         liveLabel.textColor = .secondaryLabelColor
-        liveLabel.frame = NSRect(x: 20, y: 178, width: 400, height: 20)
+        liveLabel.frame = NSRect(x: 20, y: 216, width: 420, height: 20)
         root.addSubview(liveLabel)
 
         let sensTitle = NSTextField(labelWithString: "Look Sensitivity:")
-        sensTitle.frame = NSRect(x: 20, y: 138, width: 120, height: 20)
+        sensTitle.frame = NSRect(x: 20, y: 176, width: 120, height: 20)
         root.addSubview(sensTitle)
 
         let slider = NSSlider(value: 18, minValue: 5, maxValue: 45, target: self, action: #selector(sensitivityChanged(_:)))
-        slider.frame = NSRect(x: 145, y: 136, width: 270, height: 22)
+        slider.frame = NSRect(x: 145, y: 174, width: 295, height: 22)
         root.addSubview(slider)
 
+        let modeTitle = NSTextField(labelWithString: "Look Mode:")
+        modeTitle.frame = NSRect(x: 20, y: 136, width: 120, height: 20)
+        root.addSubview(modeTitle)
+
+        let modeSeg = NSSegmentedControl(labels: ["Auto", "3D Game", "Desktop"], trackingMode: .selectOne, target: self, action: #selector(lookModeChanged(_:)))
+        modeSeg.selectedSegment = injector.lookMode.rawValue
+        modeSeg.frame = NSRect(x: 145, y: 132, width: 295, height: 26)
+        root.addSubview(modeSeg)
+
         permLabel = NSTextField(labelWithString: "Accessibility Permission: Checking...")
-        permLabel.frame = NSRect(x: 20, y: 90, width: 260, height: 22)
+        permLabel.frame = NSRect(x: 20, y: 88, width: 280, height: 22)
         root.addSubview(permLabel)
 
         permButton = NSButton(title: "Grant Permission", target: self, action: #selector(requestAccessibility))
         permButton.bezelStyle = .rounded
-        permButton.frame = NSRect(x: 285, y: 85, width: 135, height: 30)
+        permButton.frame = NSRect(x: 305, y: 83, width: 135, height: 30)
         root.addSubview(permButton)
 
-        let hint = NSTextField(wrappingLabelWithString: "Controls: Left Stick=WASD | Right Stick=Look | A=Jump | B=Drop | X=Inventory | Y=Offhand | RT=Mine | LT=Use | LB/RB=Hotbar | Esc=Pause")
+        let hint = NSTextField(wrappingLabelWithString: "Tip: Use '3D Game' for zero-snap Minecraft camera look; 'Auto' switches automatically; 'Desktop' always moves cursor.")
         hint.font = .systemFont(ofSize: 11)
         hint.textColor = .secondaryLabelColor
-        hint.frame = NSRect(x: 20, y: 18, width: 400, height: 50)
+        hint.frame = NSRect(x: 20, y: 16, width: 420, height: 52)
         root.addSubview(hint)
 
         window.contentView = root
@@ -439,6 +474,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func sensitivityChanged(_ sender: NSSlider) {
         injector.sensitivity = sender.doubleValue
+    }
+
+    @objc private func lookModeChanged(_ sender: NSSegmentedControl) {
+        if let mode = LookMode(rawValue: sender.selectedSegment) {
+            injector.lookMode = mode
+            UserDefaults.standard.set(mode.rawValue, forKey: "look_mode")
+        }
     }
 
     @objc private func requestAccessibility() {
@@ -488,19 +530,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     conn.send(content: reply, completion: .contentProcessed({ _ in }))
                 } else if let tp = try? JSONDecoder().decode(TrackpadPacket.self, from: data) {
                     DispatchQueue.main.async {
-                        self.lastPacketTime = Date()
-                        self.statusLabel.stringValue = "Status: Connected (\(conn.endpoint))"
-                        self.statusLabel.textColor = .systemGreen
-                        self.liveLabel.stringValue = String(format: "Trackpad F:%d D:(%.1f, %.1f) P:%.1f Tap:%d Drag:%d", tp.fingers, tp.dx, tp.dy, tp.pinch, tp.tap, tp.drag)
+                        let now = Date()
+                        self.lastPacketTime = now
                         self.injector.applyTrackpad(tp)
+                        if now.timeIntervalSince(self.lastUIUpdate) > 0.065 {
+                            self.lastUIUpdate = now
+                            self.statusLabel.stringValue = "Status: Connected (\(conn.endpoint))"
+                            self.statusLabel.textColor = .systemGreen
+                            self.liveLabel.stringValue = String(format: "Trackpad F:%d D:(%.1f, %.1f) P:%.1f Tap:%d Drag:%d", tp.fingers, tp.dx, tp.dy, tp.pinch, tp.tap, tp.drag)
+                        }
                     }
                 } else if let pkt = try? JSONDecoder().decode(GamepadPacket.self, from: data) {
                     DispatchQueue.main.async {
-                        self.lastPacketTime = Date()
-                        self.statusLabel.stringValue = "Status: Connected (\(conn.endpoint))"
-                        self.statusLabel.textColor = .systemGreen
-                        self.liveLabel.stringValue = String(format: "L:(%.2f, %.2f) R:(%.2f, %.2f) D:(%.1f, %.1f) LT:%d RT:%d BTN:0x%X", pkt.lx, pkt.ly, pkt.rx, pkt.ry, pkt.dx ?? 0, pkt.dy ?? 0, pkt.lt, pkt.rt, pkt.btn)
+                        let now = Date()
+                        self.lastPacketTime = now
                         self.injector.apply(pkt)
+                        if now.timeIntervalSince(self.lastUIUpdate) > 0.065 {
+                            self.lastUIUpdate = now
+                            self.statusLabel.stringValue = "Status: Connected (\(conn.endpoint))"
+                            self.statusLabel.textColor = .systemGreen
+                            self.liveLabel.stringValue = String(format: "L:(%.2f, %.2f) R:(%.2f, %.2f) D:(%.1f, %.1f) LT:%d RT:%d BTN:0x%X", pkt.lx, pkt.ly, pkt.rx, pkt.ry, pkt.dx ?? 0, pkt.dy ?? 0, pkt.lt, pkt.rt, pkt.btn)
+                        }
                     }
                 }
             }

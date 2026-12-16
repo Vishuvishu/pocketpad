@@ -37,7 +37,11 @@ public class ThemeManager {
         builtInThemes.add(createTheme(
                 DEFAULT_THEME_ID,
                 "Generic (Xbox)",
+                ControllerTheme.STICK_FIXED,
                 ControllerTheme.LOOK_MODE_JOYSTICK,
+                ControllerTheme.SLOT_NONE,
+                ControllerTheme.SLOT_NONE,
+                ControllerTheme.SLOT_NONE,
                 new String[]{
                         "LT", "LB", "RT", "RB",
                         "BACK", "START", "LS", "RS",
@@ -49,7 +53,11 @@ public class ThemeManager {
         builtInThemes.add(createTheme(
                 "minecraft",
                 "Minecraft",
+                ControllerTheme.STICK_FLOATING,
                 ControllerTheme.LOOK_MODE_TOUCHPAD,
+                ControllerTheme.SLOT_LS,
+                ControllerTheme.SLOT_RS,
+                ControllerTheme.SLOT_A,
                 new String[]{
                         "LT (Use)", "LB", "RT (Mine)", "RB",
                         "F5", "ESC", "SPRINT", "SNEAK",
@@ -59,13 +67,17 @@ public class ThemeManager {
         ));
     }
 
-    private static ControllerTheme createTheme(String id, String name, String lookMode, String[] slotLabels) {
+    private static ControllerTheme createTheme(String id, String name,
+                                               String leftMode, String lookMode,
+                                               String left2x, String left3x, String right2x,
+                                               String[] slotLabels) {
         Map<String, String> labels = new LinkedHashMap<>();
         String[] slots = ControllerTheme.ALL_SLOTS;
         for (int i = 0; i < slots.length && i < slotLabels.length; i++) {
             labels.put(slots[i], slotLabels[i]);
         }
-        return new ControllerTheme(id, name, false, lookMode, labels, ControllerTheme.defaultColors());
+        return new ControllerTheme(id, name, false, leftMode, lookMode, left2x, left3x, right2x,
+                labels, ControllerTheme.defaultColors(), null);
     }
 
     public List<ControllerTheme> getAllThemes() {
@@ -98,12 +110,16 @@ public class ThemeManager {
         return getGenericTheme();
     }
 
-    public ControllerTheme saveCustomTheme(String existingId, String name, String lookMode,
+    public ControllerTheme saveCustomTheme(String existingId, String name,
+                                         String leftMode, String lookMode,
+                                         String left2x, String left3x, String right2x,
                                          Map<String, String> labels, Map<String, String> mappings) {
         String id = (existingId != null && !existingId.isEmpty())
                 ? existingId
                 : "custom_" + UUID.randomUUID().toString().substring(0, 8);
-        ControllerTheme theme = new ControllerTheme(id, name.trim(), true, lookMode, labels, ControllerTheme.defaultColors(), mappings);
+        ControllerTheme theme = new ControllerTheme(
+                id, name.trim(), true, leftMode, lookMode, left2x, left3x, right2x,
+                labels, ControllerTheme.defaultColors(), mappings);
 
         boolean replaced = false;
         for (int i = 0; i < customThemes.size(); i++) {

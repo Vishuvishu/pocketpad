@@ -24,7 +24,6 @@ import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
-import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -65,7 +64,6 @@ public class MainActivity extends Activity {
 
         themeManager = new ThemeManager(this);
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-
         trackpadMode = "trackpad".equals(prefs.getString("input_mode", "gamepad"));
 
         FrameLayout root = new FrameLayout(this);
@@ -115,17 +113,17 @@ public class MainActivity extends Activity {
         gamepadView.setVisibility(trackpadMode ? View.GONE : View.VISIBLE);
         trackpadView.setVisibility(trackpadMode ? View.VISIBLE : View.GONE);
 
-        // Floating compact hamburger pill at top-center (clear of LT/LB/RB/RT)
+        // Floating top-center pill
         LinearLayout menuPill = new LinearLayout(this);
         menuPill.setOrientation(LinearLayout.HORIZONTAL);
         menuPill.setGravity(Gravity.CENTER_VERTICAL);
-        menuPill.setPadding(dp(14), dp(6), dp(14), dp(6));
-        menuPill.setBackground(makeRoundedBg(Color.parseColor("#CC1C2026"), Color.parseColor("#4A5568"), dp(20), dp(1)));
+        menuPill.setPadding(dp(14), dp(7), dp(14), dp(7));
+        menuPill.setBackground(makeRoundedBg(Color.parseColor("#D91A1E26"), Color.parseColor("#4A5568"), dp(22), dp(1)));
         menuPill.setOnClickListener(v -> openMenu());
 
         statusDot = new View(this);
         statusDot.setBackground(makeRoundedBg(Color.parseColor("#9CA3AF"), Color.TRANSPARENT, dp(5), 0));
-        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(8), dp(8));
+        LinearLayout.LayoutParams dotParams = new LinearLayout.LayoutParams(dp(9), dp(9));
         dotParams.setMargins(0, 0, dp(8), 0);
         menuPill.addView(statusDot, dotParams);
 
@@ -148,29 +146,41 @@ public class MainActivity extends Activity {
         setContentView(root);
     }
 
+    private LinearLayout makeCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.setBackground(makeRoundedBg(Color.parseColor("#1E242E"), Color.parseColor("#2D3748"), dp(12), dp(1)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(12);
+        card.setLayoutParams(lp);
+        return card;
+    }
+
     private void buildMenuOverlay(FrameLayout root, SharedPreferences prefs) {
         menuOverlay = new FrameLayout(this);
-        menuOverlay.setBackgroundColor(Color.parseColor("#B3000000"));
+        menuOverlay.setBackgroundColor(Color.parseColor("#BF000000"));
         menuOverlay.setVisibility(View.GONE);
         menuOverlay.setOnClickListener(v -> closeMenu());
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackground(makeRoundedBg(Color.parseColor("#181C23"), Color.parseColor("#3A4352"), dp(14), dp(1)));
+        scroll.setBackground(makeRoundedBg(Color.parseColor("#141820"), Color.parseColor("#3B4556"), dp(16), dp(1)));
         scroll.setPadding(dp(18), dp(16), dp(18), dp(16));
-        scroll.setOnClickListener(v -> {}); // consume clicks inside panel
+        scroll.setOnClickListener(v -> {});
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
 
-        // Header row
+        // Header
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("PocketPad Menu");
+        title.setText("PocketPad");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(18);
+        title.setTextSize(20);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -179,26 +189,27 @@ public class MainActivity extends Activity {
         header.addView(closeBtn);
         panel.addView(header);
 
-        // Connection section
-        panel.addView(makeSectionLabel("Desktop Connection"));
+        // Connection card
+        LinearLayout connCard = makeCard();
+        connCard.addView(makeCardTitle("Desktop Connection"));
 
         statusText = new TextView(this);
         statusText.setText("Disconnected");
-        statusText.setTextColor(Color.parseColor("#CBD5E0"));
+        statusText.setTextColor(Color.parseColor("#A0AEC0"));
         statusText.setTextSize(13);
         statusText.setPadding(0, 0, 0, dp(8));
-        panel.addView(statusText);
+        connCard.addView(statusText);
 
         ipInput = makeDarkEditText("Desktop Wi-Fi IP (e.g. 192.168.1.10)", prefs.getString("last_ip", ""));
         LinearLayout.LayoutParams ipParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ipParams.bottomMargin = dp(10);
-        panel.addView(ipInput, ipParams);
+        connCard.addView(ipInput, ipParams);
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        findBtn = makeStyledButton("Auto-Find Desktop", Color.parseColor("#2D3748"));
+        findBtn = makeStyledButton("Auto-Find Mac", Color.parseColor("#2D3748"));
         findBtn.setOnClickListener(v -> discoverDesktop());
         LinearLayout.LayoutParams findParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         findParams.rightMargin = dp(8);
@@ -206,13 +217,13 @@ public class MainActivity extends Activity {
 
         connectBtn = makeStyledButton("Connect", Color.parseColor("#2B6CB0"));
         connectBtn.setOnClickListener(v -> toggleConnect());
-        LinearLayout.LayoutParams connParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        btnRow.addView(connectBtn, connParams);
+        btnRow.addView(connectBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        connCard.addView(btnRow);
+        panel.addView(connCard);
 
-        panel.addView(btnRow);
-
-        // Mode switcher section (Gamepad vs Trackpad)
-        panel.addView(makeSectionLabel("Input Mode"));
+        // Input Mode card
+        LinearLayout modeCard = makeCard();
+        modeCard.addView(makeCardTitle("Input Mode"));
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
         gamepadModeBtn = makeStyledButton("Gamepad", Color.parseColor("#2D3748"));
@@ -223,33 +234,35 @@ public class MainActivity extends Activity {
         gmParams.rightMargin = dp(8);
         modeRow.addView(gamepadModeBtn, gmParams);
         modeRow.addView(trackpadModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        panel.addView(modeRow);
+        modeCard.addView(modeRow);
         refreshModeButtons();
+        panel.addView(modeCard);
 
-        // Themes section
+        // Themes card
+        LinearLayout themeCard = makeCard();
         LinearLayout themeHeader = new LinearLayout(this);
         themeHeader.setOrientation(LinearLayout.HORIZONTAL);
         themeHeader.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams thParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        thParams.topMargin = dp(18);
-        thParams.bottomMargin = dp(8);
+        thParams.bottomMargin = dp(10);
 
         TextView themeTitle = new TextView(this);
-        themeTitle.setText("Controller Theme");
+        themeTitle.setText("Controller Themes");
         themeTitle.setTextColor(Color.parseColor("#90CDF4"));
         themeTitle.setTextSize(14);
         themeTitle.setTypeface(Typeface.DEFAULT_BOLD);
         themeHeader.addView(themeTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button newThemeBtn = makeStyledButton("+ Custom Theme", Color.parseColor("#2E7D32"));
+        Button newThemeBtn = makeStyledButton("+ Custom Theme", Color.parseColor("#2F855A"));
         newThemeBtn.setOnClickListener(v -> openCustomThemeEditor(null));
         themeHeader.addView(newThemeBtn);
-        panel.addView(themeHeader, thParams);
+        themeCard.addView(themeHeader, thParams);
 
         themeListContainer = new LinearLayout(this);
         themeListContainer.setOrientation(LinearLayout.VERTICAL);
-        panel.addView(themeListContainer);
+        themeCard.addView(themeListContainer);
+        panel.addView(themeCard);
 
         refreshThemeList();
 
@@ -257,9 +270,9 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-                dp(460), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        panelParams.topMargin = dp(16);
-        panelParams.bottomMargin = dp(16);
+                dp(490), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        panelParams.topMargin = dp(14);
+        panelParams.bottomMargin = dp(14);
         menuOverlay.addView(scroll, panelParams);
 
         root.addView(menuOverlay, new FrameLayout.LayoutParams(
@@ -279,7 +292,7 @@ public class MainActivity extends Activity {
         customEditorOverlay.removeAllViews();
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackground(makeRoundedBg(Color.parseColor("#181C23"), Color.parseColor("#4A5568"), dp(14), dp(1)));
+        scroll.setBackground(makeRoundedBg(Color.parseColor("#141820"), Color.parseColor("#4A5568"), dp(16), dp(1)));
         scroll.setPadding(dp(18), dp(16), dp(18), dp(16));
         scroll.setOnClickListener(v -> {});
 
@@ -289,12 +302,12 @@ public class MainActivity extends Activity {
         TextView title = new TextView(this);
         title.setText(editing == null ? "Create Custom Theme" : "Edit Custom Theme");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(17);
+        title.setTextSize(18);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setPadding(0, 0, 0, dp(10));
         container.addView(title);
 
-        EditText nameInput = makeDarkEditText("Theme Name (e.g. Valorant, Racing)", editing != null ? editing.name : "");
+        EditText nameInput = makeDarkEditText("Theme Name (e.g. Valorant, Minecraft Pro)", editing != null ? editing.name : "");
         LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         nameParams.bottomMargin = dp(12);
@@ -302,6 +315,32 @@ public class MainActivity extends Activity {
 
         ControllerTheme generic = themeManager.getGenericTheme();
         ControllerTheme baseSource = editing != null ? editing : themeManager.getActiveTheme();
+
+        // Stick behavior section
+        container.addView(makeSectionLabel("Stick & Camera Behavior"));
+
+        final String[] selectedLeftMode = { baseSource.leftMode };
+        LinearLayout leftRow = new LinearLayout(this);
+        leftRow.setOrientation(LinearLayout.HORIZONTAL);
+        leftRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lrParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lrParams.bottomMargin = dp(8);
+
+        TextView lLbl = makeRowLabel("Left Stick:", 86);
+        leftRow.addView(lLbl);
+        Button lFixedBtn = makeStyledButton("Fixed", Color.parseColor("#2D3748"));
+        Button lFloatBtn = makeStyledButton("Floating", Color.parseColor("#2D3748"));
+        Runnable refreshLeftBtns = () -> {
+            boolean fl = ControllerTheme.STICK_FLOATING.equals(selectedLeftMode[0]);
+            styleToggleBtn(lFixedBtn, !fl);
+            styleToggleBtn(lFloatBtn, fl);
+        };
+        lFixedBtn.setOnClickListener(v -> { selectedLeftMode[0] = ControllerTheme.STICK_FIXED; refreshLeftBtns.run(); });
+        lFloatBtn.setOnClickListener(v -> { selectedLeftMode[0] = ControllerTheme.STICK_FLOATING; refreshLeftBtns.run(); });
+        refreshLeftBtns.run();
+        addWeightedButtons(leftRow, lFixedBtn, lFloatBtn);
+        container.addView(leftRow, lrParams);
 
         final String[] selectedLookMode = { baseSource.lookMode };
         LinearLayout lookRow = new LinearLayout(this);
@@ -311,53 +350,38 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lookRowParams.bottomMargin = dp(12);
 
-        TextView lookLbl = new TextView(this);
-        lookLbl.setText("Right Side:");
-        lookLbl.setTextColor(Color.parseColor("#CBD5E0"));
-        lookLbl.setTextSize(13);
-        lookLbl.setTypeface(Typeface.DEFAULT_BOLD);
-        lookRow.addView(lookLbl, new LinearLayout.LayoutParams(dp(90), ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        Button joyModeBtn = makeStyledButton("Joystick", Color.parseColor("#2D3748"));
-        Button touchModeBtn = makeStyledButton("Touch Look (MCPE)", Color.parseColor("#2D3748"));
+        lookRow.addView(makeRowLabel("Right Side:", 86));
+        Button joyModeBtn = makeStyledButton("Fixed Stick", Color.parseColor("#2D3748"));
+        Button floatJoyBtn = makeStyledButton("Floating Stick", Color.parseColor("#2D3748"));
+        Button touchModeBtn = makeStyledButton("Touch Look", Color.parseColor("#2D3748"));
         Runnable refreshLookButtons = () -> {
-            boolean isTouch = ControllerTheme.LOOK_MODE_TOUCHPAD.equals(selectedLookMode[0]);
-            joyModeBtn.setBackground(makeRoundedBg(
-                    isTouch ? Color.parseColor("#2D3748") : Color.parseColor("#2B6CB0"),
-                    isTouch ? Color.TRANSPARENT : Color.parseColor("#63B3ED"), dp(8), isTouch ? 0 : dp(1)));
-            touchModeBtn.setBackground(makeRoundedBg(
-                    isTouch ? Color.parseColor("#2B6CB0") : Color.parseColor("#2D3748"),
-                    isTouch ? Color.parseColor("#63B3ED") : Color.TRANSPARENT, dp(8), isTouch ? dp(1) : 0));
+            styleToggleBtn(joyModeBtn, ControllerTheme.LOOK_MODE_JOYSTICK.equals(selectedLookMode[0]));
+            styleToggleBtn(floatJoyBtn, ControllerTheme.LOOK_MODE_FLOATING.equals(selectedLookMode[0]));
+            styleToggleBtn(touchModeBtn, ControllerTheme.LOOK_MODE_TOUCHPAD.equals(selectedLookMode[0]));
         };
-        joyModeBtn.setOnClickListener(v -> {
-            selectedLookMode[0] = ControllerTheme.LOOK_MODE_JOYSTICK;
-            refreshLookButtons.run();
-        });
-        touchModeBtn.setOnClickListener(v -> {
-            selectedLookMode[0] = ControllerTheme.LOOK_MODE_TOUCHPAD;
-            refreshLookButtons.run();
-        });
+        joyModeBtn.setOnClickListener(v -> { selectedLookMode[0] = ControllerTheme.LOOK_MODE_JOYSTICK; refreshLookButtons.run(); });
+        floatJoyBtn.setOnClickListener(v -> { selectedLookMode[0] = ControllerTheme.LOOK_MODE_FLOATING; refreshLookButtons.run(); });
+        touchModeBtn.setOnClickListener(v -> { selectedLookMode[0] = ControllerTheme.LOOK_MODE_TOUCHPAD; refreshLookButtons.run(); });
         refreshLookButtons.run();
-
-        LinearLayout.LayoutParams jmParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        jmParams.rightMargin = dp(8);
-        lookRow.addView(joyModeBtn, jmParams);
-        lookRow.addView(touchModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        addWeightedButtons(lookRow, joyModeBtn, floatJoyBtn, touchModeBtn);
         container.addView(lookRow, lookRowParams);
 
-        TextView sub = new TextView(this);
-        sub.setText("Button Mapping & Labels (Position -> Function & Label)");
-        sub.setTextColor(Color.parseColor("#90CDF4"));
-        sub.setTextSize(13);
-        sub.setTypeface(Typeface.DEFAULT_BOLD);
-        sub.setPadding(0, 0, 0, dp(8));
-        container.addView(sub);
+        // Multi-tap gesture actions
+        container.addView(makeSectionLabel("Double / Triple-Tap Stick Gestures"));
+        final String[] selectedLeft2x = { baseSource.leftDoubleTapSlot };
+        final String[] selectedLeft3x = { baseSource.leftTripleTapSlot };
+        final String[] selectedRight2x = { baseSource.rightDoubleTapSlot };
 
+        container.addView(makeTapActionRow("Left 2x Tap:", selectedLeft2x, generic));
+        container.addView(makeTapActionRow("Left 3x Tap:", selectedLeft3x, generic));
+        container.addView(makeTapActionRow("Right 2x Tap:", selectedRight2x, generic));
+
+        // Button mappings & labels
+        container.addView(makeSectionLabel("Button Mapping & Labels"));
         Map<String, EditText> slotInputs = new LinkedHashMap<>();
         Map<String, String> slotMappings = new LinkedHashMap<>();
 
-        String[] slots = ControllerTheme.ALL_SLOTS;
-        for (String slot : slots) {
+        for (String slot : ControllerTheme.ALL_SLOTS) {
             String genericName = generic.getLabel(slot, slot.toUpperCase());
             String currentVal = baseSource.getLabel(slot, genericName);
             String mappedTarget = baseSource.getMappedAction(slot);
@@ -370,13 +394,7 @@ public class MainActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             rowParams.bottomMargin = dp(8);
 
-            TextView lbl = new TextView(this);
-            lbl.setText(genericName);
-            lbl.setTextColor(Color.parseColor("#CBD5E0"));
-            lbl.setTextSize(12);
-            lbl.setTypeface(Typeface.DEFAULT_BOLD);
-            lbl.setWidth(dp(56));
-            row.addView(lbl);
+            row.addView(makeRowLabel(genericName, 56));
 
             String mappedLabel = generic.getLabel(mappedTarget, mappedTarget.toUpperCase());
             Button fnBtn = makeStyledButton("Fn: " + mappedLabel + " ▾", Color.parseColor("#2D3748"));
@@ -387,10 +405,22 @@ public class MainActivity extends Activity {
             EditText et = makeDarkEditText(mappedLabel, currentVal);
             slotInputs.put(slot, et);
 
-            fnBtn.setOnClickListener(v -> showActionPicker(slot, slotMappings, generic, fnBtn, et));
+            fnBtn.setOnClickListener(v -> showSlotPicker(
+                    "Map " + genericName + " Button To:",
+                    slotMappings.get(slot), false, generic,
+                    chosen -> {
+                        String prevTarget = slotMappings.get(slot);
+                        String prevName = prevTarget != null ? generic.getLabel(prevTarget, prevTarget.toUpperCase()) : "";
+                        String newName = generic.getLabel(chosen, chosen.toUpperCase());
+                        slotMappings.put(slot, chosen);
+                        fnBtn.setText("Fn: " + newName + " ▾");
+                        String curTxt = et.getText().toString().trim();
+                        if (curTxt.isEmpty() || curTxt.equalsIgnoreCase(prevName)) {
+                            et.setText(newName);
+                        }
+                    }));
             row.addView(fnBtn, fnParams);
             row.addView(et, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
             container.addView(row, rowParams);
         }
 
@@ -408,7 +438,7 @@ public class MainActivity extends Activity {
         cParams.rightMargin = dp(10);
         actions.addView(cancelBtn, cParams);
 
-        Button saveBtn = makeStyledButton("Save Theme", Color.parseColor("#2E7D32"));
+        Button saveBtn = makeStyledButton("Save Theme", Color.parseColor("#2F855A"));
         saveBtn.setOnClickListener(v -> {
             String themeName = nameInput.getText().toString().trim();
             if (themeName.isEmpty()) {
@@ -421,7 +451,15 @@ public class MainActivity extends Activity {
                 labels.put(entry.getKey(), val.isEmpty() ? generic.getLabel(entry.getKey(), entry.getKey()) : val);
             }
             ControllerTheme saved = themeManager.saveCustomTheme(
-                    editing != null ? editing.id : null, themeName, selectedLookMode[0], labels, slotMappings);
+                    editing != null ? editing.id : null,
+                    themeName,
+                    selectedLeftMode[0],
+                    selectedLookMode[0],
+                    selectedLeft2x[0],
+                    selectedLeft3x[0],
+                    selectedRight2x[0],
+                    labels,
+                    slotMappings);
             selectTheme(saved);
             customEditorOverlay.setVisibility(View.GONE);
         });
@@ -432,15 +470,45 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         FrameLayout.LayoutParams editorParams = new FrameLayout.LayoutParams(
-                dp(480), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        editorParams.topMargin = dp(16);
-        editorParams.bottomMargin = dp(16);
+                dp(500), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        editorParams.topMargin = dp(14);
+        editorParams.bottomMargin = dp(14);
         customEditorOverlay.addView(scroll, editorParams);
         customEditorOverlay.setVisibility(View.VISIBLE);
     }
 
-    private void showActionPicker(String physicalSlot, Map<String, String> slotMappings,
-                                  ControllerTheme generic, Button fnBtn, EditText labelInput) {
+    private LinearLayout makeTapActionRow(String label, final String[] targetHolder, ControllerTheme generic) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rp.bottomMargin = dp(6);
+        row.setLayoutParams(rp);
+
+        row.addView(makeRowLabel(label, 110));
+
+        String initialName = targetHolder[0].isEmpty()
+                ? "None"
+                : generic.getLabel(targetHolder[0], targetHolder[0].toUpperCase());
+        Button pickBtn = makeStyledButton(initialName + " ▾", Color.parseColor("#2D3748"));
+        pickBtn.setOnClickListener(v -> showSlotPicker(
+                label + " Action",
+                targetHolder[0], true, generic,
+                chosen -> {
+                    targetHolder[0] = chosen;
+                    pickBtn.setText((chosen.isEmpty() ? "None" : generic.getLabel(chosen, chosen.toUpperCase())) + " ▾");
+                }));
+        row.addView(pickBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return row;
+    }
+
+    private interface SlotChosenCallback {
+        void onChosen(String slot);
+    }
+
+    private void showSlotPicker(String titleText, String currentTarget, boolean allowNone,
+                                ControllerTheme generic, SlotChosenCallback callback) {
         FrameLayout pickerBackdrop = new FrameLayout(this);
         pickerBackdrop.setBackgroundColor(Color.parseColor("#CC000000"));
         pickerBackdrop.setOnClickListener(v -> customEditorOverlay.removeView(pickerBackdrop));
@@ -454,14 +522,29 @@ public class MainActivity extends Activity {
         list.setOrientation(LinearLayout.VERTICAL);
 
         TextView title = new TextView(this);
-        title.setText("Map " + generic.getLabel(physicalSlot, physicalSlot.toUpperCase()) + " Button To:");
+        title.setText(titleText);
         title.setTextColor(Color.WHITE);
         title.setTextSize(15);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         title.setPadding(0, 0, 0, dp(8));
         list.addView(title);
 
-        String currentTarget = slotMappings.get(physicalSlot);
+        if (allowNone) {
+            boolean selected = currentTarget == null || currentTarget.isEmpty();
+            Button noneBtn = makeStyledButton(
+                    (selected ? "●  " : "○  ") + "None (Disabled)",
+                    selected ? Color.parseColor("#2B6CB0") : Color.parseColor("#20252E"));
+            noneBtn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            noneBtn.setOnClickListener(v -> {
+                callback.onChosen(ControllerTheme.SLOT_NONE);
+                customEditorOverlay.removeView(pickerBackdrop);
+            });
+            LinearLayout.LayoutParams np = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            np.bottomMargin = dp(6);
+            list.addView(noneBtn, np);
+        }
+
         for (String targetSlot : ControllerTheme.ALL_SLOTS) {
             String targetName = generic.getLabel(targetSlot, targetSlot.toUpperCase());
             boolean selected = targetSlot.equals(currentTarget);
@@ -470,14 +553,7 @@ public class MainActivity extends Activity {
                     selected ? Color.parseColor("#2B6CB0") : Color.parseColor("#20252E"));
             item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
             item.setOnClickListener(v -> {
-                String prevTarget = slotMappings.get(physicalSlot);
-                String prevTargetName = prevTarget != null ? generic.getLabel(prevTarget, prevTarget.toUpperCase()) : "";
-                slotMappings.put(physicalSlot, targetSlot);
-                fnBtn.setText("Fn: " + targetName + " ▾");
-                String curTxt = labelInput.getText().toString().trim();
-                if (curTxt.isEmpty() || curTxt.equalsIgnoreCase(prevTargetName)) {
-                    labelInput.setText(targetName);
-                }
+                callback.onChosen(targetSlot);
                 customEditorOverlay.removeView(pickerBackdrop);
             });
             LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(
@@ -489,7 +565,7 @@ public class MainActivity extends Activity {
         scroll.addView(list, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(
-                dp(260), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+                dp(270), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         sp.topMargin = dp(20);
         sp.bottomMargin = dp(20);
         pickerBackdrop.addView(scroll, sp);
@@ -497,19 +573,54 @@ public class MainActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
+    private void addWeightedButtons(LinearLayout row, Button... btns) {
+        for (int i = 0; i < btns.length; i++) {
+            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < btns.length - 1) p.rightMargin = dp(6);
+            row.addView(btns[i], p);
+        }
+    }
+
+    private void styleToggleBtn(Button btn, boolean active) {
+        btn.setBackground(makeRoundedBg(
+                active ? Color.parseColor("#2B6CB0") : Color.parseColor("#2D3748"),
+                active ? Color.parseColor("#63B3ED") : Color.TRANSPARENT,
+                dp(8), active ? dp(1) : 0));
+    }
+
+    private TextView makeRowLabel(String text, int widthDp) {
+        TextView lbl = new TextView(this);
+        lbl.setText(text);
+        lbl.setTextColor(Color.parseColor("#CBD5E0"));
+        lbl.setTextSize(12);
+        lbl.setTypeface(Typeface.DEFAULT_BOLD);
+        lbl.setWidth(dp(widthDp));
+        return lbl;
+    }
+
+    private TextView makeCardTitle(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(Color.parseColor("#90CDF4"));
+        tv.setTextSize(14);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setPadding(0, 0, 0, dp(8));
+        return tv;
+    }
+
     private void refreshThemeList() {
         themeListContainer.removeAllViews();
         String activeId = themeManager.getActiveThemeId();
 
         for (ControllerTheme t : themeManager.getAllThemes()) {
-            boolean active = t.id.equals(activeId);
+            boolean active = t.id.equals(activeId) && !trackpadMode;
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(dp(12), dp(8), dp(12), dp(8));
             row.setBackground(makeRoundedBg(
-                    active ? Color.parseColor("#243447") : Color.parseColor("#20252E"),
-                    active ? Color.parseColor("#4299E1") : Color.parseColor("#333B48"),
+                    active ? Color.parseColor("#243447") : Color.parseColor("#161B22"),
+                    active ? Color.parseColor("#4299E1") : Color.parseColor("#2D3748"),
                     dp(8), dp(1)));
             row.setOnClickListener(v -> selectTheme(t));
 
@@ -555,18 +666,15 @@ public class MainActivity extends Activity {
         gamepadView.setVisibility(isTrackpad ? View.GONE : View.VISIBLE);
         trackpadView.setVisibility(isTrackpad ? View.VISIBLE : View.GONE);
         refreshModeButtons();
+        refreshThemeList();
         updateMenuPillText();
         closeMenu();
     }
 
     private void refreshModeButtons() {
         if (gamepadModeBtn == null || trackpadModeBtn == null) return;
-        gamepadModeBtn.setBackground(makeRoundedBg(
-                !trackpadMode ? Color.parseColor("#2B6CB0") : Color.parseColor("#2D3748"),
-                !trackpadMode ? Color.parseColor("#63B3ED") : Color.TRANSPARENT, dp(8), !trackpadMode ? dp(1) : 0));
-        trackpadModeBtn.setBackground(makeRoundedBg(
-                trackpadMode ? Color.parseColor("#2B6CB0") : Color.parseColor("#2D3748"),
-                trackpadMode ? Color.parseColor("#63B3ED") : Color.TRANSPARENT, dp(8), trackpadMode ? dp(1) : 0));
+        styleToggleBtn(gamepadModeBtn, !trackpadMode);
+        styleToggleBtn(trackpadModeBtn, trackpadMode);
     }
 
     private void selectTheme(ControllerTheme theme) {
@@ -584,8 +692,7 @@ public class MainActivity extends Activity {
         if (trackpadMode) {
             menuToggleBtn.setText("☰  Trackpad");
         } else {
-            ControllerTheme active = themeManager.getActiveTheme();
-            menuToggleBtn.setText("☰  " + active.name);
+            menuToggleBtn.setText("☰  " + themeManager.getActiveTheme().name);
         }
     }
 
@@ -619,7 +726,7 @@ public class MainActivity extends Activity {
         b.setTextColor(Color.WHITE);
         b.setTextSize(13);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setPadding(dp(14), dp(8), dp(14), dp(8));
+        b.setPadding(dp(12), dp(8), dp(12), dp(8));
         b.setMinHeight(0);
         b.setMinimumHeight(0);
         b.setBackground(makeRoundedBg(bgColor, Color.TRANSPARENT, dp(8), 0));
@@ -630,9 +737,9 @@ public class MainActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(text);
         tv.setTextColor(Color.parseColor("#90CDF4"));
-        tv.setTextSize(14);
+        tv.setTextSize(13);
         tv.setTypeface(Typeface.DEFAULT_BOLD);
-        tv.setPadding(0, dp(12), 0, dp(6));
+        tv.setPadding(0, dp(10), 0, dp(6));
         return tv;
     }
 
@@ -717,9 +824,12 @@ public class MainActivity extends Activity {
                 float[] touchDelta = new float[2];
                 float[] tpFrame = new float[3];
                 float density = Math.max(1f, getResources().getDisplayMetrics().density);
+                StringBuilder sb = new StringBuilder(160);
+                DatagramPacket packet = new DatagramPacket(new byte[0], 0, addr, PORT);
+
                 while (running.get()) {
                     try {
-                        String json;
+                        sb.setLength(0);
                         if (trackpadMode) {
                             int fingers = trackpadView.consumeFrame(tpFrame);
                             float dx = tpFrame[0] / density;
@@ -728,34 +838,38 @@ public class MainActivity extends Activity {
                             int tap = pendingTapFingers;
                             pendingTapFingers = 0;
                             int drag = trackpadDragging ? 1 : 0;
-                            json = String.format(
-                                    Locale.US,
-                                    "{\"tp\":1,\"fingers\":%d,\"dx\":%.2f,\"dy\":%.2f,\"pinch\":%.2f,\"tap\":%d,\"drag\":%d}",
-                                    fingers, dx, dy, pinch, tap, drag
-                            );
+                            sb.append("{\"tp\":1,\"fingers\":").append(fingers)
+                              .append(",\"dx\":").append(Math.round(dx * 100f) / 100f)
+                              .append(",\"dy\":").append(Math.round(dy * 100f) / 100f)
+                              .append(",\"pinch\":").append(Math.round(pinch * 100f) / 100f)
+                              .append(",\"tap\":").append(tap)
+                              .append(",\"drag\":").append(drag).append('}');
                         } else {
                             gamepadView.consumeTouchDelta(touchDelta);
                             float dx = touchDelta[0] / density;
                             float dy = touchDelta[1] / density;
-                            json = String.format(
-                                    Locale.US,
-                                    "{\"lx\":%.3f,\"ly\":%.3f,\"rx\":%.3f,\"ry\":%.3f,\"dx\":%.2f,\"dy\":%.2f,\"lt\":%d,\"rt\":%d,\"btn\":%d}",
-                                    lx, ly, rx, ry, dx, dy, lt, rt, btnMask
-                            );
+                            sb.append("{\"lx\":").append(Math.round(lx * 1000f) / 1000f)
+                              .append(",\"ly\":").append(Math.round(ly * 1000f) / 1000f)
+                              .append(",\"rx\":").append(Math.round(rx * 1000f) / 1000f)
+                              .append(",\"ry\":").append(Math.round(ry * 1000f) / 1000f)
+                              .append(",\"dx\":").append(Math.round(dx * 100f) / 100f)
+                              .append(",\"dy\":").append(Math.round(dy * 100f) / 100f)
+                              .append(",\"lt\":").append(lt)
+                              .append(",\"rt\":").append(rt)
+                              .append(",\"btn\":").append(btnMask).append('}');
                         }
-                        byte[] data = json.getBytes(StandardCharsets.UTF_8);
-                        sock.send(new DatagramPacket(data, data.length, addr, PORT));
+                        byte[] data = sb.toString().getBytes(StandardCharsets.UTF_8);
+                        packet.setData(data, 0, data.length);
+                        sock.send(packet);
                         synchronized (sendLock) {
                             sendLock.wait(16);
                         }
                     } catch (InterruptedException ie) {
                         break;
                     } catch (Exception sendErr) {
-                        // Transient Wi-Fi hiccup: keep retrying instead of killing senderThread
                         try { Thread.sleep(100); } catch (InterruptedException ignored) { break; }
                     }
                 }
-                // Send one final zeroed packet on disconnect so desktop releases all held keys
                 try {
                     byte[] zero = "{\"lx\":0,\"ly\":0,\"rx\":0,\"ry\":0,\"dx\":0,\"dy\":0,\"lt\":0,\"rt\":0,\"btn\":0}"
                             .getBytes(StandardCharsets.UTF_8);
@@ -782,6 +896,12 @@ public class MainActivity extends Activity {
         statusText.setText("Disconnected");
         statusText.setTextColor(Color.parseColor("#CBD5E0"));
         statusDot.setBackground(makeRoundedBg(Color.parseColor("#9CA3AF"), Color.TRANSPARENT, dp(5), 0));
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        gamepadView.releaseAll();
     }
 
     @Override

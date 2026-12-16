@@ -10,6 +10,7 @@ import android.view.View;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 
@@ -30,17 +31,38 @@ public class GamepadView extends View {
     private float leftCenterX, leftCenterY, stickRadius;
     private float rightCenterX, rightCenterY;
 
-    private boolean touchpadLook = false;
+    private boolean leftFloating = false;
+    private String rightMode = ControllerTheme.LOOK_MODE_JOYSTICK;
+    private String leftDoubleTapSlot = ControllerTheme.SLOT_NONE;
+    private String leftTripleTapSlot = ControllerTheme.SLOT_NONE;
+    private String rightDoubleTapSlot = ControllerTheme.SLOT_NONE;
+
     private float lastTouchX = 0f, lastTouchY = 0f;
     private float pendingTouchDx = 0f, pendingTouchDy = 0f;
     private final Object touchDeltaLock = new Object();
 
-    private long lastLeftTapTime = 0L;
-    private int leftTapCount = 0;
-    private boolean leftStickSprint = false;
-    private boolean leftStickSneak = false;
+    private static final class TapTracker {
+        private long lastTapTime = 0L;
+        private int tapCount = 0;
 
-    private static class ButtonDef {
+        int onPointerDown(int maxStages) {
+            long now = System.currentTimeMillis();
+            if (now - lastTapTime <= 380L) {
+                tapCount = (tapCount >= maxStages) ? 1 : (tapCount + 1);
+            } else {
+                tapCount = 1;
+            }
+            lastTapTime = now;
+            return tapCount;
+        }
+    }
+
+    private final TapTracker leftTap = new TapTracker();
+    private final TapTracker rightTap = new TapTracker();
+    private String activeLeftTapSlot = ControllerTheme.SLOT_NONE;
+    private String activeRightTapSlot = ControllerTheme.SLOT_NONE;
+
+    private static final class ButtonDef {
         final String slot;
         String label;
         int bit;
@@ -49,6 +71,7 @@ public class GamepadView extends View {
         int color;
         final RectF rect = new RectF();
         final boolean round;
+        float textSize = 24f;
 
         ButtonDef(String slot, String label, int bit, int color, boolean round) {
             this(slot, label, bit, false, false, color, round);
@@ -65,7 +88,7 @@ public class GamepadView extends View {
         }
     }
 
-    private final List<ButtonDef> buttons = new ArrayList<>();
+    private final List<ButtonDef> buttons = new ArrayList<>(14);
     private final Map<Integer, ButtonDef> pointerToButton = new HashMap<>();
 
     private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -127,19 +150,41 @@ public class GamepadView extends View {
             b.isRT = ControllerTheme.isRTSlot(actionSlot);
             b.bit = ControllerTheme.getBitForSlot(actionSlot);
         }
-        touchpadLook = ControllerTheme.LOOK_MODE_TOUCHPAD.equals(theme.lookMode);
-        if (touchpadLook) {
-            rx = 0f;
-            ry = 0f;
-        } else if (getWidth() > 0 && getHeight() > 0) {
-            leftCenterX = getWidth() * 0.18f;
-            leftCenterY = getHeight() * 0.56f;
-        }
+        leftFloating = ControllerTheme.STICK_FLOATING.equals(theme.leftMode);
+        rightMode = theme.lookMode;
+        leftDoubleTapSlot = theme.leftDoubleTapSlot;
+        leftTripleTapSlot = theme.leftTripleTapSlot;
+        rightDoubleTapSlot = theme.rightDoubleTapSlot;
+
+        resetTouches();
+        resetDefaultCenters();
+        recomputeButtonTextSizes();
+        invalidate();
+    }
+
+    public void releaseAll() {
+        resetTouches();
+        invalidate();
+        notifyListener();
+    }
+
+    private void resetTouches() {
+        leftStickPointerId = -1;
+        rightStickPointerId = -1;
+        pointerToButton.clear();
+        lx = 0f;
+        ly = 0f;
+        rx = 0f;
+        ry = 0f;
+        lt = 0;
+        rt = 0;
+        btnMask = 0;
+        activeLeftTapSlot = ControllerTheme.SLOT_NONE;
+        activeRightTapSlot = ControllerTheme.SLOT_NONE;
         synchronized (touchDeltaLock) {
             pendingTouchDx = 0f;
             pendingTouchDy = 0f;
         }
-        invalidate();
     }
 
     public void consumeTouchDelta(float[] out) {
@@ -155,16 +200,36 @@ public class GamepadView extends View {
         this.listener = listener;
     }
 
+    private void resetDefaultCenters() {
+        int w = getWidth();
+        int h = getHeight();
+        if (w <= 0 || h <= 0) return;
+        leftCenterX = w * 0.18f;
+        leftCenterY = h * 0.56f;
+        rightCenterX = w * 0.65f;
+        rightCenterY = h * 0.68f;
+    }
+
+    private void recomputeButtonTextSizes() {
+        for (ButtonDef b : buttons) {
+            if (b.rect.width() <= 0f || b.rect.height() <= 0f) continue;
+            float baseSize = b.round ? b.rect.height() * 0.42f : b.rect.height() * 0.34f;
+            float maxTextWidth = b.rect.width() * 0.82f;
+            textPaint.setTextSize(baseSize);
+            float measured = textPaint.measureText(b.label);
+            if (measured > maxTextWidth && measured > 0f) {
+                b.textSize = Math.max(12f, baseSize * (maxTextWidth / measured));
+            } else {
+                b.textSize = baseSize;
+            }
+        }
+    }
+
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         stickRadius = Math.min(w, h) * 0.17f;
-
-        leftCenterX = w * 0.18f;
-        leftCenterY = h * 0.56f;
-
-        rightCenterX = w * 0.65f;
-        rightCenterY = h * 0.68f;
+        resetDefaultCenters();
 
         float trigW = w * 0.14f;
         float trigH = h * 0.12f;
@@ -194,32 +259,34 @@ public class GamepadView extends View {
         buttons.get(11).rect.set(abxyCX + spread - abxyR, abxyCY - abxyR, abxyCX + spread + abxyR, abxyCY + abxyR);
         buttons.get(12).rect.set(abxyCX - spread - abxyR, abxyCY - abxyR, abxyCX - spread + abxyR, abxyCY + abxyR);
         buttons.get(13).rect.set(abxyCX - abxyR, abxyCY - spread - abxyR, abxyCX + abxyR, abxyCY - spread + abxyR);
+
+        recomputeButtonTextSizes();
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         canvas.drawRect(0, 0, getWidth(), getHeight(), bgPaint);
 
-        if (!touchpadLook || leftStickPointerId != -1) {
-            canvas.drawCircle(leftCenterX, leftCenterY, stickRadius, stickBasePaint);
-            canvas.drawCircle(leftCenterX, leftCenterY, stickRadius, btnBorderPaint);
-            int origKnobColor = stickKnobPaint.getColor();
-            if (leftStickSprint) {
-                stickKnobPaint.setColor(Color.parseColor("#38A169"));
-            } else if (leftStickSneak) {
-                stickKnobPaint.setColor(Color.parseColor("#D69E2E"));
-            }
-            canvas.drawCircle(leftCenterX + lx * stickRadius * 0.65f, leftCenterY + ly * stickRadius * 0.65f, stickRadius * 0.45f, stickKnobPaint);
-            stickKnobPaint.setColor(origKnobColor);
+        if (!leftFloating || leftStickPointerId != -1) {
+            drawStick(canvas, leftCenterX, leftCenterY, lx, ly, activeLeftTapSlot);
         }
 
-        if (!touchpadLook) {
-            canvas.drawCircle(rightCenterX, rightCenterY, stickRadius, stickBasePaint);
-            canvas.drawCircle(rightCenterX, rightCenterY, stickRadius, btnBorderPaint);
-            canvas.drawCircle(rightCenterX + rx * stickRadius * 0.65f, rightCenterY + ry * stickRadius * 0.65f, stickRadius * 0.45f, stickKnobPaint);
-        } else {
-            hintPaint.setTextSize(Math.max(20f, stickRadius * 0.22f));
-            canvas.drawText("SWIPE TO LOOK", rightCenterX, rightCenterY, hintPaint);
+        if (ControllerTheme.LOOK_MODE_JOYSTICK.equals(rightMode)
+                || (ControllerTheme.LOOK_MODE_FLOATING.equals(rightMode) && rightStickPointerId != -1)) {
+            drawStick(canvas, rightCenterX, rightCenterY, rx, ry, activeRightTapSlot);
+        } else if (ControllerTheme.LOOK_MODE_TOUCHPAD.equals(rightMode)) {
+            if (rightStickPointerId != -1) {
+                int ringColor = !activeRightTapSlot.isEmpty()
+                        ? Color.parseColor("#6638A169")
+                        : Color.parseColor("#444299E1");
+                int origKnob = stickKnobPaint.getColor();
+                stickKnobPaint.setColor(ringColor);
+                canvas.drawCircle(lastTouchX, lastTouchY, stickRadius * 0.42f, stickKnobPaint);
+                stickKnobPaint.setColor(origKnob);
+            } else {
+                hintPaint.setTextSize(Math.max(20f, stickRadius * 0.22f));
+                canvas.drawText("SWIPE TO LOOK", rightCenterX, rightCenterY, hintPaint);
+            }
         }
 
         for (ButtonDef b : buttons) {
@@ -236,16 +303,23 @@ public class GamepadView extends View {
                 canvas.drawRoundRect(b.rect, 18f, 18f, btnBorderPaint);
             }
             textPaint.setColor(pressed ? Color.BLACK : Color.WHITE);
-            float baseSize = b.round ? b.rect.height() * 0.42f : b.rect.height() * 0.34f;
-            float maxTextWidth = b.rect.width() * 0.82f;
-            textPaint.setTextSize(baseSize);
-            float measured = textPaint.measureText(b.label);
-            if (measured > maxTextWidth && measured > 0f) {
-                textPaint.setTextSize(Math.max(12f, baseSize * (maxTextWidth / measured)));
-            }
+            textPaint.setTextSize(b.textSize);
             float ty = b.rect.centerY() - ((textPaint.descent() + textPaint.ascent()) / 2f);
             canvas.drawText(b.label, b.rect.centerX(), ty, textPaint);
         }
+    }
+
+    private void drawStick(Canvas canvas, float cx, float cy, float ax, float ay, String activeTapSlot) {
+        canvas.drawCircle(cx, cy, stickRadius, stickBasePaint);
+        canvas.drawCircle(cx, cy, stickRadius, btnBorderPaint);
+        int origKnob = stickKnobPaint.getColor();
+        if (!activeTapSlot.isEmpty()) {
+            boolean isSneak = ControllerTheme.SLOT_RS.equals(activeTapSlot);
+            stickKnobPaint.setColor(Color.parseColor(isSneak ? "#D69E2E" : "#38A169"));
+        }
+        canvas.drawCircle(cx + ax * stickRadius * 0.65f, cy + ay * stickRadius * 0.65f,
+                stickRadius * 0.45f, stickKnobPaint);
+        stickKnobPaint.setColor(origKnob);
     }
 
     private boolean isButtonPressed(ButtonDef b) {
@@ -262,7 +336,6 @@ public class GamepadView extends View {
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
-                // Fresh gesture with 1 pointer: ensure no stale pointer IDs remain
                 leftStickPointerId = -1;
                 rightStickPointerId = -1;
                 pointerToButton.clear();
@@ -270,8 +343,8 @@ public class GamepadView extends View {
                 ly = 0f;
                 rx = 0f;
                 ry = 0f;
-                leftStickSprint = false;
-                leftStickSneak = false;
+                activeLeftTapSlot = ControllerTheme.SLOT_NONE;
+                activeRightTapSlot = ControllerTheme.SLOT_NONE;
                 // fall through
             case MotionEvent.ACTION_POINTER_DOWN: {
                 float x = event.getX(idx);
@@ -280,40 +353,50 @@ public class GamepadView extends View {
                 ButtonDef hit = findButton(x, y);
                 if (hit != null) {
                     pointerToButton.put(pid, hit);
-                } else if (leftStickPointerId == -1 && (touchpadLook ? (x < getWidth() * 0.45f) : (dist(x, y, leftCenterX, leftCenterY) <= stickRadius * 2.3f || (x < getWidth() * 0.36f && y > getHeight() * 0.22f)))) {
+                } else if (leftStickPointerId == -1 && isInLeftZone(x, y)) {
                     leftStickPointerId = pid;
-                    if (touchpadLook) {
+                    int taps = leftTap.onPointerDown(3);
+                    if (taps == 2 && !leftDoubleTapSlot.isEmpty()) {
+                        activeLeftTapSlot = leftDoubleTapSlot;
+                    } else if (taps == 3 && !leftTripleTapSlot.isEmpty()) {
+                        activeLeftTapSlot = leftTripleTapSlot;
+                    } else {
+                        activeLeftTapSlot = ControllerTheme.SLOT_NONE;
+                    }
+                    if (leftFloating) {
                         leftCenterX = x;
                         leftCenterY = y;
-                        long now = System.currentTimeMillis();
-                        if (now - lastLeftTapTime <= 380L) {
-                            leftTapCount = (leftTapCount >= 3) ? 1 : (leftTapCount + 1);
-                        } else {
-                            leftTapCount = 1;
-                        }
-                        lastLeftTapTime = now;
-                        leftStickSprint = (leftTapCount == 2);
-                        leftStickSneak = (leftTapCount == 3);
                         lx = 0f;
                         ly = 0f;
                     } else {
                         updateLeftStick(x, y);
                     }
-                } else if (rightStickPointerId == -1) {
-                    if (touchpadLook) {
-                        rightStickPointerId = pid;
+                } else if (rightStickPointerId == -1 && isInRightZone(x, y)) {
+                    rightStickPointerId = pid;
+                    int taps = rightTap.onPointerDown(2);
+                    if (taps == 2 && !rightDoubleTapSlot.isEmpty()) {
+                        activeRightTapSlot = rightDoubleTapSlot;
+                    } else {
+                        activeRightTapSlot = ControllerTheme.SLOT_NONE;
+                    }
+                    if (ControllerTheme.LOOK_MODE_TOUCHPAD.equals(rightMode)) {
                         lastTouchX = x;
                         lastTouchY = y;
                         rx = 0f;
                         ry = 0f;
-                    } else if (dist(x, y, rightCenterX, rightCenterY) <= stickRadius * 2.2f) {
-                        rightStickPointerId = pid;
+                    } else if (ControllerTheme.LOOK_MODE_FLOATING.equals(rightMode)) {
+                        rightCenterX = x;
+                        rightCenterY = y;
+                        rx = 0f;
+                        ry = 0f;
+                    } else {
                         updateRightStick(x, y);
                     }
                 }
                 break;
             }
             case MotionEvent.ACTION_MOVE: {
+                pruneMissingPointers(event);
                 for (int i = 0; i < event.getPointerCount(); i++) {
                     int p = event.getPointerId(i);
                     float x = event.getX(i);
@@ -321,7 +404,7 @@ public class GamepadView extends View {
                     if (p == leftStickPointerId) {
                         updateLeftStick(x, y);
                     } else if (p == rightStickPointerId) {
-                        if (touchpadLook) {
+                        if (ControllerTheme.LOOK_MODE_TOUCHPAD.equals(rightMode)) {
                             float ddx = x - lastTouchX;
                             float ddy = y - lastTouchY;
                             lastTouchX = x;
@@ -343,37 +426,68 @@ public class GamepadView extends View {
                     leftStickPointerId = -1;
                     lx = 0f;
                     ly = 0f;
-                    leftStickSprint = false;
-                    leftStickSneak = false;
+                    activeLeftTapSlot = ControllerTheme.SLOT_NONE;
                 } else if (pid == rightStickPointerId) {
                     rightStickPointerId = -1;
                     rx = 0f;
                     ry = 0f;
+                    activeRightTapSlot = ControllerTheme.SLOT_NONE;
                 } else {
                     pointerToButton.remove(pid);
                 }
                 break;
             }
             case MotionEvent.ACTION_CANCEL: {
-                leftStickPointerId = -1;
-                rightStickPointerId = -1;
-                pointerToButton.clear();
-                lx = 0f;
-                ly = 0f;
-                rx = 0f;
-                ry = 0f;
-                leftStickSprint = false;
-                leftStickSneak = false;
+                resetTouches();
                 break;
             }
         }
 
         recomputeButtons();
         invalidate();
-        if (listener != null) {
-            listener.onStateChanged(lx, ly, rx, ry, lt, rt, btnMask);
-        }
+        notifyListener();
         return true;
+    }
+
+    private void pruneMissingPointers(MotionEvent event) {
+        if (leftStickPointerId != -1 && event.findPointerIndex(leftStickPointerId) == -1) {
+            leftStickPointerId = -1;
+            lx = 0f;
+            ly = 0f;
+            activeLeftTapSlot = ControllerTheme.SLOT_NONE;
+        }
+        if (rightStickPointerId != -1 && event.findPointerIndex(rightStickPointerId) == -1) {
+            rightStickPointerId = -1;
+            rx = 0f;
+            ry = 0f;
+            activeRightTapSlot = ControllerTheme.SLOT_NONE;
+        }
+        if (!pointerToButton.isEmpty()) {
+            Iterator<Integer> it = pointerToButton.keySet().iterator();
+            while (it.hasNext()) {
+                if (event.findPointerIndex(it.next()) == -1) {
+                    it.remove();
+                }
+            }
+        }
+    }
+
+    private boolean isInLeftZone(float x, float y) {
+        if (leftFloating) {
+            return x < getWidth() * 0.45f;
+        }
+        return dist(x, y, leftCenterX, leftCenterY) <= stickRadius * 2.3f
+                || (x < getWidth() * 0.36f && y > getHeight() * 0.22f);
+    }
+
+    private boolean isInRightZone(float x, float y) {
+        if (ControllerTheme.LOOK_MODE_TOUCHPAD.equals(rightMode)) {
+            return true;
+        }
+        if (ControllerTheme.LOOK_MODE_FLOATING.equals(rightMode)) {
+            return x >= getWidth() * 0.45f;
+        }
+        return dist(x, y, rightCenterX, rightCenterY) <= stickRadius * 2.2f;
     }
 
     private void recomputeButtons() {
@@ -385,13 +499,31 @@ public class GamepadView extends View {
             else if (b.isRT) rt = 255;
             else btnMask |= b.bit;
         }
-        if (leftStickSprint) btnMask |= (1 << 6);
-        if (leftStickSneak) btnMask |= (1 << 7);
+        applySlotAction(activeLeftTapSlot);
+        applySlotAction(activeRightTapSlot);
+    }
+
+    private void applySlotAction(String slot) {
+        if (slot == null || slot.isEmpty()) return;
+        if (ControllerTheme.isLTSlot(slot)) lt = 255;
+        else if (ControllerTheme.isRTSlot(slot)) rt = 255;
+        else btnMask |= ControllerTheme.getBitForSlot(slot);
+    }
+
+    private void notifyListener() {
+        if (listener != null) {
+            listener.onStateChanged(lx, ly, rx, ry, lt, rt, btnMask);
+        }
     }
 
     private ButtonDef findButton(float x, float y) {
         for (ButtonDef b : buttons) {
-            if (b.rect.contains(x, y)) return b;
+            if (b.round) {
+                float r = b.rect.width() * 0.56f;
+                if (dist(x, y, b.rect.centerX(), b.rect.centerY()) <= r) return b;
+            } else if (b.rect.contains(x, y)) {
+                return b;
+            }
         }
         return null;
     }

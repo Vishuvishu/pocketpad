@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 public class ControllerTheme {
+    public static final String SLOT_NONE = "";
     public static final String SLOT_LT = "lt";
     public static final String SLOT_LB = "lb";
     public static final String SLOT_RT = "rt";
@@ -25,6 +26,13 @@ public class ControllerTheme {
     public static final String SLOT_X = "x";
     public static final String SLOT_Y = "y";
 
+    public static final String STICK_FIXED = "fixed";
+    public static final String STICK_FLOATING = "floating";
+
+    public static final String LOOK_MODE_JOYSTICK = "joystick";
+    public static final String LOOK_MODE_FLOATING = "floating_joystick";
+    public static final String LOOK_MODE_TOUCHPAD = "touchpad";
+
     public static final String[] ALL_SLOTS = {
             SLOT_LT, SLOT_LB, SLOT_RT, SLOT_RB,
             SLOT_BACK, SLOT_START, SLOT_LS, SLOT_RS,
@@ -32,34 +40,37 @@ public class ControllerTheme {
             SLOT_A, SLOT_B, SLOT_X, SLOT_Y
     };
 
-    public static final String LOOK_MODE_JOYSTICK = "joystick";
-    public static final String LOOK_MODE_TOUCHPAD = "touchpad";
-
     public final String id;
     public final String name;
     public final boolean isCustom;
+    public final String leftMode;
     public final String lookMode;
+    public final String leftDoubleTapSlot;
+    public final String leftTripleTapSlot;
+    public final String rightDoubleTapSlot;
     private final Map<String, String> labels;
     private final Map<String, Integer> colors;
     private final Map<String, String> mappings;
 
     public ControllerTheme(String id, String name, boolean isCustom,
-                           Map<String, String> labels, Map<String, Integer> colors) {
-        this(id, name, isCustom, LOOK_MODE_JOYSTICK, labels, colors, null);
-    }
-
-    public ControllerTheme(String id, String name, boolean isCustom, String lookMode,
-                           Map<String, String> labels, Map<String, Integer> colors) {
-        this(id, name, isCustom, lookMode, labels, colors, null);
-    }
-
-    public ControllerTheme(String id, String name, boolean isCustom, String lookMode,
+                           String leftMode, String lookMode,
+                           String leftDoubleTapSlot, String leftTripleTapSlot, String rightDoubleTapSlot,
                            Map<String, String> labels, Map<String, Integer> colors,
                            Map<String, String> mappings) {
         this.id = id;
         this.name = name;
         this.isCustom = isCustom;
-        this.lookMode = LOOK_MODE_TOUCHPAD.equals(lookMode) ? LOOK_MODE_TOUCHPAD : LOOK_MODE_JOYSTICK;
+        this.leftMode = STICK_FLOATING.equals(leftMode) ? STICK_FLOATING : STICK_FIXED;
+        if (LOOK_MODE_TOUCHPAD.equals(lookMode)) {
+            this.lookMode = LOOK_MODE_TOUCHPAD;
+        } else if (LOOK_MODE_FLOATING.equals(lookMode)) {
+            this.lookMode = LOOK_MODE_FLOATING;
+        } else {
+            this.lookMode = LOOK_MODE_JOYSTICK;
+        }
+        this.leftDoubleTapSlot = leftDoubleTapSlot != null ? leftDoubleTapSlot : SLOT_NONE;
+        this.leftTripleTapSlot = leftTripleTapSlot != null ? leftTripleTapSlot : SLOT_NONE;
+        this.rightDoubleTapSlot = rightDoubleTapSlot != null ? rightDoubleTapSlot : SLOT_NONE;
         this.labels = new LinkedHashMap<>(labels);
         this.colors = colors != null ? new LinkedHashMap<>(colors) : Collections.emptyMap();
         this.mappings = mappings != null ? new LinkedHashMap<>(mappings) : new LinkedHashMap<>();
@@ -93,6 +104,7 @@ public class ControllerTheme {
     }
 
     public static int getBitForSlot(String slot) {
+        if (slot == null) return 0;
         switch (slot) {
             case SLOT_A: return 1 << 0;
             case SLOT_B: return 1 << 1;
@@ -114,7 +126,11 @@ public class ControllerTheme {
         JSONObject obj = new JSONObject();
         obj.put("id", id);
         obj.put("name", name);
+        obj.put("leftMode", leftMode);
         obj.put("lookMode", lookMode);
+        obj.put("leftDoubleTapSlot", leftDoubleTapSlot);
+        obj.put("leftTripleTapSlot", leftTripleTapSlot);
+        obj.put("rightDoubleTapSlot", rightDoubleTapSlot);
         JSONObject lblObj = new JSONObject();
         JSONObject mapObj = new JSONObject();
         for (String slot : ALL_SLOTS) {
@@ -130,6 +146,12 @@ public class ControllerTheme {
         String id = obj.getString("id");
         String name = obj.getString("name");
         String lookMode = obj.optString("lookMode", LOOK_MODE_JOYSTICK);
+        String defaultLeft = LOOK_MODE_JOYSTICK.equals(lookMode) ? STICK_FIXED : STICK_FLOATING;
+        String leftMode = obj.optString("leftMode", defaultLeft);
+        String left2x = obj.optString("leftDoubleTapSlot", LOOK_MODE_TOUCHPAD.equals(lookMode) ? SLOT_LS : SLOT_NONE);
+        String left3x = obj.optString("leftTripleTapSlot", LOOK_MODE_TOUCHPAD.equals(lookMode) ? SLOT_RS : SLOT_NONE);
+        String right2x = obj.optString("rightDoubleTapSlot", LOOK_MODE_TOUCHPAD.equals(lookMode) ? SLOT_A : SLOT_NONE);
+
         JSONObject lblObj = obj.getJSONObject("labels");
         JSONObject mapObj = obj.optJSONObject("mappings");
         Map<String, String> labels = new LinkedHashMap<>();
@@ -142,7 +164,7 @@ public class ControllerTheme {
                 mappings.put(slot, mapObj.getString(slot));
             }
         }
-        return new ControllerTheme(id, name, true, lookMode, labels, defaultColors(), mappings);
+        return new ControllerTheme(id, name, true, leftMode, lookMode, left2x, left3x, right2x, labels, defaultColors(), mappings);
     }
 
     public static Map<String, Integer> defaultColors() {
