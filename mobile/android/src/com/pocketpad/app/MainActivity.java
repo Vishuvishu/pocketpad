@@ -48,6 +48,7 @@ public class MainActivity extends Activity {
 
     private final AtomicBoolean running = new AtomicBoolean(false);
     private Thread senderThread;
+    private final Object sendLock = new Object();
     private volatile float lx = 0, ly = 0, rx = 0, ry = 0;
     private volatile int lt = 0, rt = 0, btnMask = 0;
 
@@ -65,6 +66,7 @@ public class MainActivity extends Activity {
         gamepadView = new GamepadView(this);
         gamepadView.applyTheme(themeManager.getActiveTheme());
         gamepadView.setStateListener((lx, ly, rx, ry, lt, rt, btn) -> {
+            boolean edgeChanged = (lt != this.lt) || (rt != this.rt) || (btn != this.btnMask);
             this.lx = lx;
             this.ly = ly;
             this.rx = rx;
@@ -72,6 +74,11 @@ public class MainActivity extends Activity {
             this.lt = lt;
             this.rt = rt;
             this.btnMask = btn;
+            if (edgeChanged) {
+                synchronized (sendLock) {
+                    sendLock.notifyAll();
+                }
+            }
         });
         root.addView(gamepadView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -644,7 +651,9 @@ public class MainActivity extends Activity {
                         );
                         byte[] data = json.getBytes(StandardCharsets.UTF_8);
                         sock.send(new DatagramPacket(data, data.length, addr, PORT));
-                        Thread.sleep(16);
+                        synchronized (sendLock) {
+                            sendLock.wait(16);
+                        }
                     } catch (InterruptedException ie) {
                         break;
                     } catch (Exception sendErr) {
@@ -671,6 +680,9 @@ public class MainActivity extends Activity {
 
     private void stopSending() {
         running.set(false);
+        synchronized (sendLock) {
+            sendLock.notifyAll();
+        }
         connectBtn.setText("Connect");
         connectBtn.setBackground(makeRoundedBg(Color.parseColor("#2B6CB0"), Color.TRANSPARENT, dp(8), 0));
         statusText.setText("Disconnected");
