@@ -37,12 +37,15 @@ public class MainActivity extends Activity {
     private Button findBtn;
     private TextView statusText;
     private GamepadView gamepadView;
+    private TrackpadView trackpadView;
 
     private TextView menuToggleBtn;
     private View statusDot;
     private FrameLayout menuOverlay;
     private LinearLayout themeListContainer;
     private FrameLayout customEditorOverlay;
+    private Button gamepadModeBtn;
+    private Button trackpadModeBtn;
 
     private ThemeManager themeManager;
 
@@ -51,6 +54,9 @@ public class MainActivity extends Activity {
     private final Object sendLock = new Object();
     private volatile float lx = 0, ly = 0, rx = 0, ry = 0;
     private volatile int lt = 0, rt = 0, btnMask = 0;
+    private volatile boolean trackpadMode = false;
+    private volatile int pendingTapFingers = 0;
+    private volatile boolean trackpadDragging = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -59,6 +65,8 @@ public class MainActivity extends Activity {
 
         themeManager = new ThemeManager(this);
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+
+        trackpadMode = "trackpad".equals(prefs.getString("input_mode", "gamepad"));
 
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#121418"));
@@ -82,6 +90,30 @@ public class MainActivity extends Activity {
         });
         root.addView(gamepadView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        trackpadView = new TrackpadView(this);
+        trackpadView.setTrackpadListener(new TrackpadView.TrackpadListener() {
+            @Override
+            public void onTrackpadTap(int fingers) {
+                pendingTapFingers = fingers;
+                synchronized (sendLock) {
+                    sendLock.notifyAll();
+                }
+            }
+
+            @Override
+            public void onTrackpadDragState(boolean dragging) {
+                trackpadDragging = dragging;
+                synchronized (sendLock) {
+                    sendLock.notifyAll();
+                }
+            }
+        });
+        root.addView(trackpadView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        gamepadView.setVisibility(trackpadMode ? View.GONE : View.VISIBLE);
+        trackpadView.setVisibility(trackpadMode ? View.VISIBLE : View.GONE);
 
         // Floating compact hamburger pill at top-center (clear of LT/LB/RB/RT)
         LinearLayout menuPill = new LinearLayout(this);
@@ -178,6 +210,21 @@ public class MainActivity extends Activity {
         btnRow.addView(connectBtn, connParams);
 
         panel.addView(btnRow);
+
+        // Mode switcher section (Gamepad vs Trackpad)
+        panel.addView(makeSectionLabel("Input Mode"));
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        gamepadModeBtn = makeStyledButton("Gamepad", Color.parseColor("#2D3748"));
+        trackpadModeBtn = makeStyledButton("Trackpad", Color.parseColor("#2D3748"));
+        gamepadModeBtn.setOnClickListener(v -> setInputMode(false));
+        trackpadModeBtn.setOnClickListener(v -> setInputMode(true));
+        LinearLayout.LayoutParams gmParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        gmParams.rightMargin = dp(8);
+        modeRow.addView(gamepadModeBtn, gmParams);
+        modeRow.addView(trackpadModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        panel.addView(modeRow);
+        refreshModeButtons();
 
         // Themes section
         LinearLayout themeHeader = new LinearLayout(this);
@@ -500,16 +547,46 @@ public class MainActivity extends Activity {
         }
     }
 
+    private void setInputMode(boolean isTrackpad) {
+        trackpadMode = isTrackpad;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString("input_mode", isTrackpad ? "trackpad" : "gamepad")
+                .apply();
+        gamepadView.setVisibility(isTrackpad ? View.GONE : View.VISIBLE);
+        trackpadView.setVisibility(isTrackpad ? View.VISIBLE : View.GONE);
+        refreshModeButtons();
+        updateMenuPillText();
+        closeMenu();
+    }
+
+    private void refreshModeButtons() {
+        if (gamepadModeBtn == null || trackpadModeBtn == null) return;
+        gamepadModeBtn.setBackground(makeRoundedBg(
+                !trackpadMode ? Color.parseColor("#2B6CB0") : Color.parseColor("#2D3748"),
+                !trackpadMode ? Color.parseColor("#63B3ED") : Color.TRANSPARENT, dp(8), !trackpadMode ? dp(1) : 0));
+        trackpadModeBtn.setBackground(makeRoundedBg(
+                trackpadMode ? Color.parseColor("#2B6CB0") : Color.parseColor("#2D3748"),
+                trackpadMode ? Color.parseColor("#63B3ED") : Color.TRANSPARENT, dp(8), trackpadMode ? dp(1) : 0));
+    }
+
     private void selectTheme(ControllerTheme theme) {
         themeManager.setActiveThemeId(theme.id);
         gamepadView.applyTheme(theme);
-        updateMenuPillText();
-        refreshThemeList();
+        if (trackpadMode) {
+            setInputMode(false);
+        } else {
+            updateMenuPillText();
+            refreshThemeList();
+        }
     }
 
     private void updateMenuPillText() {
-        ControllerTheme active = themeManager.getActiveTheme();
-        menuToggleBtn.setText("☰  " + active.name);
+        if (trackpadMode) {
+            menuToggleBtn.setText("☰  Trackpad");
+        } else {
+            ControllerTheme active = themeManager.getActiveTheme();
+            menuToggleBtn.setText("☰  " + active.name);
+        }
     }
 
     private void openMenu() {
@@ -638,17 +715,34 @@ public class MainActivity extends Activity {
             try (DatagramSocket sock = new DatagramSocket()) {
                 InetAddress addr = InetAddress.getByName(ip);
                 float[] touchDelta = new float[2];
+                float[] tpFrame = new float[3];
                 float density = Math.max(1f, getResources().getDisplayMetrics().density);
                 while (running.get()) {
                     try {
-                        gamepadView.consumeTouchDelta(touchDelta);
-                        float dx = touchDelta[0] / density;
-                        float dy = touchDelta[1] / density;
-                        String json = String.format(
-                                Locale.US,
-                                "{\"lx\":%.3f,\"ly\":%.3f,\"rx\":%.3f,\"ry\":%.3f,\"dx\":%.2f,\"dy\":%.2f,\"lt\":%d,\"rt\":%d,\"btn\":%d}",
-                                lx, ly, rx, ry, dx, dy, lt, rt, btnMask
-                        );
+                        String json;
+                        if (trackpadMode) {
+                            int fingers = trackpadView.consumeFrame(tpFrame);
+                            float dx = tpFrame[0] / density;
+                            float dy = tpFrame[1] / density;
+                            float pinch = tpFrame[2] / density;
+                            int tap = pendingTapFingers;
+                            pendingTapFingers = 0;
+                            int drag = trackpadDragging ? 1 : 0;
+                            json = String.format(
+                                    Locale.US,
+                                    "{\"tp\":1,\"fingers\":%d,\"dx\":%.2f,\"dy\":%.2f,\"pinch\":%.2f,\"tap\":%d,\"drag\":%d}",
+                                    fingers, dx, dy, pinch, tap, drag
+                            );
+                        } else {
+                            gamepadView.consumeTouchDelta(touchDelta);
+                            float dx = touchDelta[0] / density;
+                            float dy = touchDelta[1] / density;
+                            json = String.format(
+                                    Locale.US,
+                                    "{\"lx\":%.3f,\"ly\":%.3f,\"rx\":%.3f,\"ry\":%.3f,\"dx\":%.2f,\"dy\":%.2f,\"lt\":%d,\"rt\":%d,\"btn\":%d}",
+                                    lx, ly, rx, ry, dx, dy, lt, rt, btnMask
+                            );
+                        }
                         byte[] data = json.getBytes(StandardCharsets.UTF_8);
                         sock.send(new DatagramPacket(data, data.length, addr, PORT));
                         synchronized (sendLock) {

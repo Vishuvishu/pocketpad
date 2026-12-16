@@ -14,6 +14,16 @@ struct GamepadPacket: Decodable {
     let btn: Int
 }
 
+struct TrackpadPacket: Decodable {
+    let tp: Int
+    let fingers: Int
+    let dx: Double
+    let dy: Double
+    let pinch: Double
+    let tap: Int
+    let drag: Int
+}
+
 final class InputInjector {
     var sensitivity: Double = 18.0
     private var prevKeys: Set<CGKeyCode> = []
@@ -30,6 +40,10 @@ final class InputInjector {
     private var frozenCount = 0
     private var lockedMode = false
     private var lastApplyTime = Date.distantPast
+    private var tpSwipeX: Double = 0
+    private var tpSwipeY: Double = 0
+    private var tpSwipeFired = false
+    private var tpPinchAcc: Double = 0
 
     // macOS virtual keycodes
     private let keyW: CGKeyCode = 13
@@ -80,6 +94,87 @@ final class InputInjector {
         currentRY = 0
         remX = 0
         remY = 0
+    }
+
+    func applyTrackpad(_ tp: TrackpadPacket) {
+        lastApplyTime = Date()
+        lockedMode = false
+
+        let dragging = tp.drag > 0
+        if dragging != prevLeftDown {
+            postMouseButton(.left, down: dragging)
+            prevLeftDown = dragging
+        }
+
+        if tp.tap > 0 {
+            switch tp.tap {
+            case 1:
+                postMouseButton(.left, down: true)
+                postMouseButton(.left, down: false)
+            case 2:
+                postMouseButton(.right, down: true)
+                postMouseButton(.right, down: false)
+            default:
+                postMouseButton(.center, down: true)
+                postMouseButton(.center, down: false)
+            }
+        }
+
+        let scale = sensitivity / 18.0
+        switch tp.fingers {
+        case 0:
+            tpSwipeX = 0
+            tpSwipeY = 0
+            tpSwipeFired = false
+            tpPinchAcc = 0
+        case 1:
+            if tp.dx != 0 || tp.dy != 0 {
+                applyMouseDelta(rawDx: tp.dx * scale * 1.4, rawDy: tp.dy * scale * 1.4)
+            }
+        case 2:
+            tpPinchAcc += tp.pinch
+            if abs(tpPinchAcc) >= 22 {
+                // Cmd + '=' (keyCode 24) to zoom in, Cmd + '-' (keyCode 27) to zoom out
+                postModifiedKey(tpPinchAcc > 0 ? 24 : 27, flags: .maskCommand)
+                tpPinchAcc = 0
+            } else if tp.dx != 0 || tp.dy != 0 {
+                let vy = Int32((tp.dy * 2.5 * scale).rounded())
+                let vx = Int32((tp.dx * 2.5 * scale).rounded())
+                if vy != 0 || vx != 0 {
+                    postPixelScroll(dy: vy, dx: vx)
+                }
+            }
+        default:
+            // 3+ fingers: dynamic macOS Mission Control / App Expose / Spaces swipe
+            tpSwipeX += tp.dx
+            tpSwipeY += tp.dy
+            if !tpSwipeFired && (abs(tpSwipeX) > 45 || abs(tpSwipeY) > 45) {
+                tpSwipeFired = true
+                if abs(tpSwipeX) > abs(tpSwipeY) {
+                    // Ctrl + Left (123) / Right (124) -> Switch Space
+                    postModifiedKey(tpSwipeX > 0 ? 123 : 124, flags: .maskControl)
+                } else {
+                    // Ctrl + Up (126) -> Mission Control, Ctrl + Down (125) -> App Expose
+                    postModifiedKey(tpSwipeY < 0 ? 126 : 125, flags: .maskControl)
+                }
+            }
+        }
+    }
+
+    private func postPixelScroll(dy: Int32, dx: Int32) {
+        let ev = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: dy, wheel2: dx, wheel3: 0)
+        ev?.post(tap: .cghidEventTap)
+    }
+
+    private func postModifiedKey(_ keyCode: CGKeyCode, flags: CGEventFlags) {
+        if let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) {
+            down.flags = flags
+            down.post(tap: .cghidEventTap)
+        }
+        if let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) {
+            up.flags = flags
+            up.post(tap: .cghidEventTap)
+        }
     }
 
     func apply(_ pkt: GamepadPacket) {
@@ -228,6 +323,8 @@ final class InputInjector {
         case (.left, false): type = .leftMouseUp
         case (.right, true): type = .rightMouseDown
         case (.right, false): type = .rightMouseUp
+        case (.center, true): type = .otherMouseDown
+        case (.center, false): type = .otherMouseUp
         default: return
         }
         let ev = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: loc, mouseButton: button)
@@ -383,6 +480,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 if let str = String(data: data, encoding: .utf8), str == "DISCOVER_POCKETPAD" {
                     let reply = "POCKETPAD_OK:\(Host.current().localizedName ?? "Mac")".data(using: .utf8)
                     conn.send(content: reply, completion: .contentProcessed({ _ in }))
+                } else if let tp = try? JSONDecoder().decode(TrackpadPacket.self, from: data) {
+                    DispatchQueue.main.async {
+                        self.lastPacketTime = Date()
+                        self.statusLabel.stringValue = "Status: Connected (\(conn.endpoint))"
+                        self.statusLabel.textColor = .systemGreen
+                        self.liveLabel.stringValue = String(format: "Trackpad F:%d D:(%.1f, %.1f) P:%.1f Tap:%d Drag:%d", tp.fingers, tp.dx, tp.dy, tp.pinch, tp.tap, tp.drag)
+                        self.injector.applyTrackpad(tp)
+                    }
                 } else if let pkt = try? JSONDecoder().decode(GamepadPacket.self, from: data) {
                     DispatchQueue.main.async {
                         self.lastPacketTime = Date()
