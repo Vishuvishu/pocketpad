@@ -388,9 +388,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permButton: NSButton!
 
     private var listener: NWListener?
+    private weak var activeConn: NWConnection?
     private let injector = InputInjector()
     private var lastPacketTime = Date.distantPast
     private var lastUIUpdate = Date.distantPast
+    private var lastModeSync = Date.distantPast
     private var permTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -495,7 +497,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let mode = LookMode(rawValue: sender.selectedSegment) {
             injector.lookMode = mode
             UserDefaults.standard.set(mode.rawValue, forKey: "look_mode")
+            if let conn = activeConn {
+                sendModeStatus(on: conn)
+            }
         }
+    }
+
+    private func sendModeStatus(on conn: NWConnection) {
+        let msg = "POCKETPAD_MODE:\(injector.lookMode.rawValue)".data(using: .utf8)
+        conn.send(content: msg, completion: .contentProcessed({ _ in }))
     }
 
     @objc private func requestAccessibility() {
@@ -546,8 +556,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else if let tp = try? JSONDecoder().decode(TrackpadPacket.self, from: data) {
                     DispatchQueue.main.async {
                         let now = Date()
+                        self.activeConn = conn
                         self.lastPacketTime = now
                         self.injector.applyTrackpad(tp)
+                        if now.timeIntervalSince(self.lastModeSync) > 0.4 {
+                            self.lastModeSync = now
+                            self.sendModeStatus(on: conn)
+                        }
                         if now.timeIntervalSince(self.lastUIUpdate) > 0.065 {
                             self.lastUIUpdate = now
                             self.statusLabel.stringValue = "Status: Connected (\(conn.endpoint))"
@@ -558,8 +573,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 } else if let pkt = try? JSONDecoder().decode(GamepadPacket.self, from: data) {
                     DispatchQueue.main.async {
                         let now = Date()
+                        self.activeConn = conn
                         self.lastPacketTime = now
                         self.injector.apply(pkt)
+                        if now.timeIntervalSince(self.lastModeSync) > 0.4 {
+                            self.lastModeSync = now
+                            self.sendModeStatus(on: conn)
+                        }
                         if now.timeIntervalSince(self.lastUIUpdate) > 0.065 {
                             self.lastUIUpdate = now
                             self.statusLabel.stringValue = "Status: Connected (\(conn.endpoint))"

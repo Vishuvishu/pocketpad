@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     private volatile int lt = 0, rt = 0, btnMask = 0;
     private volatile boolean trackpadMode = false;
     private volatile boolean cursorOverride = false;
+    private volatile int macLookMode = 0; // 0=Auto, 1=3D Game, 2=Desktop
     private volatile boolean activeThemeLocksCamera = false;
     private volatile int pendingTapFingers = 0;
     private volatile boolean trackpadDragging = false;
@@ -150,6 +151,7 @@ public class MainActivity extends Activity {
         cursorPillBtn.setTypeface(Typeface.DEFAULT_BOLD);
         cursorPillBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
         cursorPillBtn.setOnClickListener(v -> {
+            if (macLookMode != 0) return;
             cursorOverride = !cursorOverride;
             refreshCursorPill();
             synchronized (sendLock) {
@@ -699,11 +701,21 @@ public class MainActivity extends Activity {
     private void refreshCursorPill() {
         if (cursorPillBtn == null) return;
         cursorPillBtn.setVisibility(trackpadMode ? View.GONE : View.VISIBLE);
-        cursorPillBtn.setText(cursorOverride ? "Cursor: ON" : "Cursor: OFF");
-        cursorPillBtn.setBackground(makeRoundedBg(
-                cursorOverride ? Color.parseColor("#2B6CB0") : Color.parseColor("#D91A1E26"),
-                cursorOverride ? Color.parseColor("#63B3ED") : Color.parseColor("#4A5568"),
-                dp(22), dp(1)));
+        boolean autoMode = (macLookMode == 0);
+        cursorPillBtn.setEnabled(autoMode);
+        cursorPillBtn.setAlpha(autoMode ? 1.0f : 0.5f);
+        if (!autoMode) {
+            cursorPillBtn.setText("Cursor: Disabled");
+            cursorPillBtn.setBackground(makeRoundedBg(
+                    Color.parseColor("#D91A1E26"), Color.parseColor("#4A5568"),
+                    dp(22), dp(1)));
+        } else {
+            cursorPillBtn.setText(cursorOverride ? "Cursor: ON" : "Cursor: OFF");
+            cursorPillBtn.setBackground(makeRoundedBg(
+                    cursorOverride ? Color.parseColor("#2B6CB0") : Color.parseColor("#D91A1E26"),
+                    cursorOverride ? Color.parseColor("#63B3ED") : Color.parseColor("#4A5568"),
+                    dp(22), dp(1)));
+        }
     }
 
     private void refreshModeButtons() {
@@ -868,6 +880,28 @@ public class MainActivity extends Activity {
                 StringBuilder sb = new StringBuilder(160);
                 DatagramPacket packet = new DatagramPacket(new byte[0], 0, addr, PORT);
 
+                Thread modeListener = new Thread(() -> {
+                    byte[] rbuf = new byte[128];
+                    DatagramPacket rpkg = new DatagramPacket(rbuf, rbuf.length);
+                    while (running.get() && !sock.isClosed()) {
+                        try {
+                            sock.receive(rpkg);
+                            String msg = new String(rpkg.getData(), 0, rpkg.getLength(), StandardCharsets.UTF_8);
+                            if (msg.startsWith("POCKETPAD_MODE:")) {
+                                int mode = Integer.parseInt(msg.substring("POCKETPAD_MODE:".length()).trim());
+                                if (mode != macLookMode) {
+                                    macLookMode = mode;
+                                    runOnUiThread(this::refreshCursorPill);
+                                }
+                            }
+                        } catch (Exception ignored) {
+                            if (!running.get() || sock.isClosed()) break;
+                        }
+                    }
+                });
+                modeListener.setDaemon(true);
+                modeListener.start();
+
                 while (running.get()) {
                     try {
                         sb.setLength(0);
@@ -933,6 +967,8 @@ public class MainActivity extends Activity {
 
     private void stopSending() {
         running.set(false);
+        macLookMode = 0;
+        refreshCursorPill();
         synchronized (sendLock) {
             sendLock.notifyAll();
         }
