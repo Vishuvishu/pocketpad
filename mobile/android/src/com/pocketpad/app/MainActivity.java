@@ -572,18 +572,31 @@ public class MainActivity extends Activity {
                 float[] touchDelta = new float[2];
                 float density = Math.max(1f, getResources().getDisplayMetrics().density);
                 while (running.get()) {
-                    gamepadView.consumeTouchDelta(touchDelta);
-                    float dx = touchDelta[0] / density;
-                    float dy = touchDelta[1] / density;
-                    String json = String.format(
-                            Locale.US,
-                            "{\"lx\":%.3f,\"ly\":%.3f,\"rx\":%.3f,\"ry\":%.3f,\"dx\":%.2f,\"dy\":%.2f,\"lt\":%d,\"rt\":%d,\"btn\":%d}",
-                            lx, ly, rx, ry, dx, dy, lt, rt, btnMask
-                    );
-                    byte[] data = json.getBytes(StandardCharsets.UTF_8);
-                    sock.send(new DatagramPacket(data, data.length, addr, PORT));
-                    Thread.sleep(16);
+                    try {
+                        gamepadView.consumeTouchDelta(touchDelta);
+                        float dx = touchDelta[0] / density;
+                        float dy = touchDelta[1] / density;
+                        String json = String.format(
+                                Locale.US,
+                                "{\"lx\":%.3f,\"ly\":%.3f,\"rx\":%.3f,\"ry\":%.3f,\"dx\":%.2f,\"dy\":%.2f,\"lt\":%d,\"rt\":%d,\"btn\":%d}",
+                                lx, ly, rx, ry, dx, dy, lt, rt, btnMask
+                        );
+                        byte[] data = json.getBytes(StandardCharsets.UTF_8);
+                        sock.send(new DatagramPacket(data, data.length, addr, PORT));
+                        Thread.sleep(16);
+                    } catch (InterruptedException ie) {
+                        break;
+                    } catch (Exception sendErr) {
+                        // Transient Wi-Fi hiccup: keep retrying instead of killing senderThread
+                        try { Thread.sleep(100); } catch (InterruptedException ignored) { break; }
+                    }
                 }
+                // Send one final zeroed packet on disconnect so desktop releases all held keys
+                try {
+                    byte[] zero = "{\"lx\":0,\"ly\":0,\"rx\":0,\"ry\":0,\"dx\":0,\"dy\":0,\"lt\":0,\"rt\":0,\"btn\":0}"
+                            .getBytes(StandardCharsets.UTF_8);
+                    sock.send(new DatagramPacket(zero, zero.length, addr, PORT));
+                } catch (Exception ignored) {}
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     statusText.setText("Error: " + e.getMessage());

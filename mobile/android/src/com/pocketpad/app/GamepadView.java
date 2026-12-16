@@ -241,6 +241,15 @@ public class GamepadView extends View {
 
         switch (action) {
             case MotionEvent.ACTION_DOWN:
+                // Fresh gesture with 1 pointer: ensure no stale pointer IDs remain
+                leftStickPointerId = -1;
+                rightStickPointerId = -1;
+                pointerToButton.clear();
+                lx = 0f;
+                ly = 0f;
+                rx = 0f;
+                ry = 0f;
+                // fall through
             case MotionEvent.ACTION_POINTER_DOWN: {
                 float x = event.getX(idx);
                 float y = event.getY(idx);
@@ -292,8 +301,7 @@ public class GamepadView extends View {
                 break;
             }
             case MotionEvent.ACTION_UP:
-            case MotionEvent.ACTION_POINTER_UP:
-            case MotionEvent.ACTION_CANCEL: {
+            case MotionEvent.ACTION_POINTER_UP: {
                 if (pid == leftStickPointerId) {
                     leftStickPointerId = -1;
                     lx = 0f;
@@ -305,6 +313,16 @@ public class GamepadView extends View {
                 } else {
                     pointerToButton.remove(pid);
                 }
+                break;
+            }
+            case MotionEvent.ACTION_CANCEL: {
+                leftStickPointerId = -1;
+                rightStickPointerId = -1;
+                pointerToButton.clear();
+                lx = 0f;
+                ly = 0f;
+                rx = 0f;
+                ry = 0f;
                 break;
             }
         }

@@ -29,6 +29,7 @@ final class InputInjector {
     private var lastExpectedLoc: CGPoint?
     private var lockedMode = false
     private var usingJoystickLook = false
+    private var lastApplyTime = Date.distantPast
     private let eventSource = CGEventSource(stateID: .hidSystemState)
 
     // macOS virtual keycodes
@@ -56,6 +57,10 @@ final class InputInjector {
     func stopAll() {
         timer?.invalidate()
         timer = nil
+        releaseAll()
+    }
+
+    func releaseAll() {
         for key in prevKeys {
             postKey(key, down: false)
         }
@@ -68,6 +73,7 @@ final class InputInjector {
             postMouseButton(.right, down: false)
             prevRightDown = false
         }
+        prevBtnMask = 0
         currentRX = 0
         currentRY = 0
         remX = 0
@@ -78,6 +84,7 @@ final class InputInjector {
     }
 
     func apply(_ pkt: GamepadPacket) {
+        lastApplyTime = Date()
         currentRX = abs(pkt.rx) > 0.08 ? pkt.rx : 0
         currentRY = abs(pkt.ry) > 0.08 ? pkt.ry : 0
 
@@ -147,6 +154,12 @@ final class InputInjector {
     }
 
     private func tickMouse() {
+        if Date().timeIntervalSince(lastApplyTime) > 0.5 {
+            if !prevKeys.isEmpty || prevLeftDown || prevRightDown || currentRX != 0 || currentRY != 0 {
+                releaseAll()
+            }
+            return
+        }
         guard currentRX != 0 || currentRY != 0 else {
             if usingJoystickLook {
                 usingJoystickLook = false
