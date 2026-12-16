@@ -26,11 +26,11 @@ final class InputInjector {
     private var currentRY: Double = 0
     private var remX: Double = 0
     private var remY: Double = 0
-    private var lastExpectedLoc: CGPoint?
+    private var lastLoc: CGPoint?
+    private var frozenCount = 0
     private var lockedMode = false
-    private var usingJoystickLook = false
+    private var lastMouseMoveTime = Date.distantPast
     private var lastApplyTime = Date.distantPast
-    private let eventSource = CGEventSource(stateID: .hidSystemState)
 
     // macOS virtual keycodes
     private let keyW: CGKeyCode = 13
@@ -78,9 +78,9 @@ final class InputInjector {
         currentRY = 0
         remX = 0
         remY = 0
-        lastExpectedLoc = nil
+        lastLoc = nil
+        frozenCount = 0
         lockedMode = false
-        usingJoystickLook = false
     }
 
     func apply(_ pkt: GamepadPacket) {
@@ -89,7 +89,6 @@ final class InputInjector {
         currentRY = abs(pkt.ry) > 0.08 ? pkt.ry : 0
 
         if let pdx = pkt.dx, let pdy = pkt.dy, (pdx != 0 || pdy != 0) {
-            usingJoystickLook = false
             let scale = sensitivity / 18.0
             applyMouseDelta(rawDx: pdx * scale * 1.5, rawDy: pdy * scale * 1.5)
         }
@@ -160,23 +159,21 @@ final class InputInjector {
             }
             return
         }
-        guard currentRX != 0 || currentRY != 0 else {
-            if usingJoystickLook {
-                usingJoystickLook = false
-                remX = 0
-                remY = 0
-                lastExpectedLoc = nil
-                lockedMode = false
-            }
-            return
-        }
-        usingJoystickLook = true
+        guard currentRX != 0 || currentRY != 0 else { return }
         remX += curved(currentRX) * sensitivity
         remY += curved(currentRY) * sensitivity
         applyMouseDelta(rawDx: 0, rawDy: 0)
     }
 
     private func applyMouseDelta(rawDx: Double, rawDy: Double) {
+        let now = Date()
+        if now.timeIntervalSince(lastMouseMoveTime) > 0.15 {
+            lastLoc = nil
+            frozenCount = 0
+            lockedMode = false
+        }
+        lastMouseMoveTime = now
+
         remX += rawDx
         remY += rawDy
         let dx = Int64(remX.rounded(.towardZero))
@@ -185,28 +182,30 @@ final class InputInjector {
         remY -= Double(dy)
         guard dx != 0 || dy != 0 else { return }
 
-        let loc = CGEvent(source: eventSource)?.location ?? CGPoint(x: 400, y: 400)
+        let loc = CGEvent(source: nil)?.location ?? CGPoint(x: 400, y: 400)
         let moveType: CGEventType = prevLeftDown ? .leftMouseDragged : (prevRightDown ? .rightMouseDragged : .mouseMoved)
 
-        // If we previously moved the cursor to lastExpectedLoc and the OS cursor stayed
-        // frozen or snapped back (e.g. Minecraft cursor capture), stay in lockedMode
-        // for the rest of this stick gesture so deltas never oscillate frame-by-frame.
-        if !lockedMode, let expected = lastExpectedLoc {
-            if hypot(loc.x - expected.x, loc.y - expected.y) > 2.0 {
-                lockedMode = true
+        if !lockedMode {
+            if let prev = lastLoc, hypot(loc.x - prev.x, loc.y - prev.y) < 0.5 {
+                frozenCount += 1
+                if frozenCount >= 3 {
+                    lockedMode = true
+                }
+            } else {
+                frozenCount = 0
             }
+            lastLoc = loc
         }
 
         if lockedMode {
-            if let ev = CGEvent(mouseEventSource: eventSource, mouseType: moveType, mouseCursorPosition: loc, mouseButton: .left) {
+            if let ev = CGEvent(mouseEventSource: nil, mouseType: moveType, mouseCursorPosition: loc, mouseButton: .left) {
                 ev.setIntegerValueField(.mouseEventDeltaX, value: dx)
                 ev.setIntegerValueField(.mouseEventDeltaY, value: dy)
                 ev.post(tap: .cgSessionEventTap)
             }
         } else {
             let newLoc = CGPoint(x: loc.x + CGFloat(dx), y: loc.y + CGFloat(dy))
-            lastExpectedLoc = newLoc
-            if let ev = CGEvent(mouseEventSource: eventSource, mouseType: moveType, mouseCursorPosition: newLoc, mouseButton: .left) {
+            if let ev = CGEvent(mouseEventSource: nil, mouseType: moveType, mouseCursorPosition: newLoc, mouseButton: .left) {
                 ev.setIntegerValueField(.mouseEventDeltaX, value: dx)
                 ev.setIntegerValueField(.mouseEventDeltaY, value: dy)
                 ev.post(tap: .cghidEventTap)
@@ -215,12 +214,12 @@ final class InputInjector {
     }
 
     private func postKey(_ keyCode: CGKeyCode, down: Bool) {
-        let ev = CGEvent(keyboardEventSource: eventSource, virtualKey: keyCode, keyDown: down)
+        let ev = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: down)
         ev?.post(tap: .cghidEventTap)
     }
 
     private func postMouseButton(_ button: CGMouseButton, down: Bool) {
-        let loc = CGEvent(source: eventSource)?.location ?? CGPoint(x: 400, y: 400)
+        let loc = CGEvent(source: nil)?.location ?? CGPoint(x: 400, y: 400)
         let type: CGEventType
         switch (button, down) {
         case (.left, true): type = .leftMouseDown
@@ -229,7 +228,7 @@ final class InputInjector {
         case (.right, false): type = .rightMouseUp
         default: return
         }
-        let ev = CGEvent(mouseEventSource: eventSource, mouseType: type, mouseCursorPosition: loc, mouseButton: button)
+        let ev = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: loc, mouseButton: button)
         ev?.post(tap: .cghidEventTap)
     }
 
