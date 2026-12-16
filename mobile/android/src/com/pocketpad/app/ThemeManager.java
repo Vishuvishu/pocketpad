@@ -83,10 +83,10 @@ public class ThemeManager {
                 ControllerTheme.SLOT_RS,
                 ControllerTheme.SLOT_RT,
                 new String[]{
-                        "B", "LB", "X", "RB",
-                        "BACK", "START", "LS", "RS",
-                        "M1", "M2",
-                        "A", "LT", "RT", "Y"
+                        "DROP", "LB", "INV", "RB",
+                        "F5", "ESC", "SPRINT", "SNEAK",
+                        "CHAT", "TAB",
+                        "JUMP", "USE", "MINE", "OFFHAND"
                 },
                 mc2Map
         ));
