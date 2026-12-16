@@ -342,7 +342,7 @@ public class MainActivity extends Activity {
         container.addView(nameInput, nameParams);
 
         ControllerTheme generic = themeManager.getGenericTheme();
-        ControllerTheme baseSource = editing != null ? editing : themeManager.getActiveTheme();
+        ControllerTheme baseSource = editing != null ? editing : generic;
 
         // Stick behavior section
         container.addView(makeSectionLabel("Stick & Camera Behavior"));
@@ -437,15 +437,10 @@ public class MainActivity extends Activity {
                     "Map " + genericName + " Button To:",
                     slotMappings.get(slot), false, generic,
                     chosen -> {
-                        String prevTarget = slotMappings.get(slot);
-                        String prevName = prevTarget != null ? generic.getLabel(prevTarget, prevTarget.toUpperCase()) : "";
                         String newName = generic.getLabel(chosen, chosen.toUpperCase());
                         slotMappings.put(slot, chosen);
                         fnBtn.setText("Fn: " + newName + " ▾");
-                        String curTxt = et.getText().toString().trim();
-                        if (curTxt.isEmpty() || curTxt.equalsIgnoreCase(prevName)) {
-                            et.setText(newName);
-                        }
+                        et.setText(newName);
                     }));
             row.addView(fnBtn, fnParams);
             row.addView(et, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));

@@ -47,7 +47,8 @@ public class ThemeManager {
                         "BACK", "START", "LS", "RS",
                         "M1", "M2",
                         "A", "B", "X", "Y"
-                }
+                },
+                null
         ));
 
         builtInThemes.add(createTheme(
@@ -63,21 +64,45 @@ public class ThemeManager {
                         "F5", "ESC", "SPRINT", "SNEAK",
                         "CHAT", "TAB",
                         "A", "B", "X", "Y"
-                }
+                },
+                null
+        ));
+
+        Map<String, String> mc2Map = new LinkedHashMap<>();
+        mc2Map.put(ControllerTheme.SLOT_LT, ControllerTheme.SLOT_B);
+        mc2Map.put(ControllerTheme.SLOT_RT, ControllerTheme.SLOT_X);
+        mc2Map.put(ControllerTheme.SLOT_B, ControllerTheme.SLOT_LT);
+        mc2Map.put(ControllerTheme.SLOT_X, ControllerTheme.SLOT_RT);
+
+        builtInThemes.add(createTheme(
+                "minecraft_2",
+                "Minecraft 2",
+                ControllerTheme.STICK_FLOATING,
+                ControllerTheme.LOOK_MODE_TOUCHPAD,
+                ControllerTheme.SLOT_LS,
+                ControllerTheme.SLOT_RS,
+                ControllerTheme.SLOT_RT,
+                new String[]{
+                        "B", "LB", "X", "RB",
+                        "BACK", "START", "LS", "RS",
+                        "M1", "M2",
+                        "A", "LT", "RT", "Y"
+                },
+                mc2Map
         ));
     }
 
     private static ControllerTheme createTheme(String id, String name,
                                                String leftMode, String lookMode,
                                                String left2x, String left3x, String right2x,
-                                               String[] slotLabels) {
+                                               String[] slotLabels, Map<String, String> mappings) {
         Map<String, String> labels = new LinkedHashMap<>();
         String[] slots = ControllerTheme.ALL_SLOTS;
         for (int i = 0; i < slots.length && i < slotLabels.length; i++) {
             labels.put(slots[i], slotLabels[i]);
         }
         return new ControllerTheme(id, name, false, leftMode, lookMode, left2x, left3x, right2x,
-                labels, ControllerTheme.defaultColors(), null);
+                labels, ControllerTheme.defaultColors(), mappings);
     }
 
     public List<ControllerTheme> getAllThemes() {
