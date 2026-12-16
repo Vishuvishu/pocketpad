@@ -384,7 +384,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         self.lastPacketTime = Date()
                         self.statusLabel.stringValue = "Status: Connected (\(conn.endpoint))"
                         self.statusLabel.textColor = .systemGreen
-                        self.liveLabel.stringValue = String(format: "L:(%.2f, %.2f) R:(%.2f, %.2f) LT:%d RT:%d BTN:0x%X", pkt.lx, pkt.ly, pkt.rx, pkt.ry, pkt.lt, pkt.rt, pkt.btn)
+                        self.liveLabel.stringValue = String(format: "L:(%.2f, %.2f) R:(%.2f, %.2f) D:(%.1f, %.1f) LT:%d RT:%d BTN:0x%X", pkt.lx, pkt.ly, pkt.rx, pkt.ry, pkt.dx ?? 0, pkt.dy ?? 0, pkt.lt, pkt.rt, pkt.btn)
                         self.injector.apply(pkt)
                     }
                 }
