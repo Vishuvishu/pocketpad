@@ -288,16 +288,10 @@ final class InputInjector {
         if !allowLockDetection {
             lockedMode = false
             frozenCount = 0
-        } else if lockedMode {
-            if let prev = lastLoc, hypot(loc.x - prev.x, loc.y - prev.y) > 2.0 {
-                // OS cursor actually moved on its own (e.g. menu/desktop), exit lockedMode
-                lockedMode = false
-                frozenCount = 0
-            }
-        } else {
+        } else if !lockedMode {
             if let prev = lastLoc, hypot(loc.x - prev.x, loc.y - prev.y) < 0.5 {
                 frozenCount += 1
-                if frozenCount >= 4 {
+                if frozenCount >= 2 {
                     lockedMode = true
                 }
             } else {
