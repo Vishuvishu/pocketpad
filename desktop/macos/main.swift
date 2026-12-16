@@ -9,6 +9,8 @@ struct GamepadPacket: Decodable {
     let ry: Double
     let dx: Double?
     let dy: Double?
+    let cur: Int?
+    let lock: Int?
     let lt: Int
     let rt: Int
     let btn: Int
@@ -52,6 +54,8 @@ final class InputInjector {
     private var prevRightDown = false
     private var prevBtnMask = 0
     private var timer: Timer?
+    private var packetWantsCursor = false
+    private var packetWantsLock = false
 
     private var currentRX: Double = 0
     private var currentRY: Double = 0
@@ -119,6 +123,8 @@ final class InputInjector {
 
     func applyTrackpad(_ tp: TrackpadPacket) {
         lastApplyTime = Date()
+        packetWantsCursor = true
+        packetWantsLock = false
         lockedMode = false
 
         let dragging = tp.drag > 0
@@ -209,6 +215,14 @@ final class InputInjector {
 
     func apply(_ pkt: GamepadPacket) {
         lastApplyTime = Date()
+        packetWantsCursor = (pkt.cur ?? 0) > 0
+        packetWantsLock = (pkt.lock ?? 0) > 0
+        if packetWantsCursor {
+            lockedMode = false
+            frozenCount = 0
+        } else if packetWantsLock && lookMode == .auto {
+            lockedMode = true
+        }
         currentRX = abs(pkt.rx) > 0.08 ? pkt.rx : 0
         currentRY = abs(pkt.ry) > 0.08 ? pkt.ry : 0
 
@@ -303,10 +317,10 @@ final class InputInjector {
         let loc = CGEvent(source: nil)?.location ?? CGPoint(x: 400, y: 400)
         let moveType: CGEventType = prevLeftDown ? .leftMouseDragged : (prevRightDown ? .rightMouseDragged : .mouseMoved)
 
-        if !allowLockDetection || lookMode == .desktop {
+        if !allowLockDetection || lookMode == .desktop || (lookMode == .auto && packetWantsCursor) {
             lockedMode = false
             frozenCount = 0
-        } else if lookMode == .game3D {
+        } else if lookMode == .game3D || (lookMode == .auto && packetWantsLock) {
             lockedMode = true
         } else if !lockedMode {
             if let prev = lastLoc, hypot(loc.x - prev.x, loc.y - prev.y) < 0.5 {
@@ -320,7 +334,7 @@ final class InputInjector {
         }
         lastLoc = loc
 
-        let useLocked = lockedMode && allowLockDetection && lookMode != .desktop
+        let useLocked = allowLockDetection && ((lookMode == .game3D) || (lockedMode && lookMode != .desktop && !(lookMode == .auto && packetWantsCursor)))
         if useLocked {
             if let ev = CGEvent(mouseEventSource: nil, mouseType: moveType, mouseCursorPosition: loc, mouseButton: .left) {
                 ev.setIntegerValueField(.mouseEventDeltaX, value: dx)
@@ -354,8 +368,9 @@ final class InputInjector {
         case (.center, false): type = .otherMouseUp
         default: return
         }
+        let useLockedTap = !packetWantsCursor && ((lookMode == .game3D) || (lockedMode && lookMode != .desktop))
         let ev = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: loc, mouseButton: button)
-        ev?.post(tap: lockedMode ? .cgSessionEventTap : .cghidEventTap)
+        ev?.post(tap: useLockedTap ? .cgSessionEventTap : .cghidEventTap)
     }
 
     private func postScroll(delta: Int32) {

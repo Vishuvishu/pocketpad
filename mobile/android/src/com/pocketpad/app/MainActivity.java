@@ -39,6 +39,7 @@ public class MainActivity extends Activity {
     private TrackpadView trackpadView;
 
     private TextView menuToggleBtn;
+    private TextView cursorPillBtn;
     private View statusDot;
     private FrameLayout menuOverlay;
     private LinearLayout themeListContainer;
@@ -54,6 +55,8 @@ public class MainActivity extends Activity {
     private volatile float lx = 0, ly = 0, rx = 0, ry = 0;
     private volatile int lt = 0, rt = 0, btnMask = 0;
     private volatile boolean trackpadMode = false;
+    private volatile boolean cursorOverride = false;
+    private volatile boolean activeThemeLocksCamera = false;
     private volatile int pendingTapFingers = 0;
     private volatile boolean trackpadDragging = false;
 
@@ -69,8 +72,10 @@ public class MainActivity extends Activity {
         FrameLayout root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#121418"));
 
+        ControllerTheme initialTheme = themeManager.getActiveTheme();
         gamepadView = new GamepadView(this);
-        gamepadView.applyTheme(themeManager.getActiveTheme());
+        gamepadView.applyTheme(initialTheme);
+        activeThemeLocksCamera = !ControllerTheme.LOOK_MODE_JOYSTICK.equals(initialTheme.lookMode);
         gamepadView.setStateListener((lx, ly, rx, ry, lt, rt, btn) -> {
             boolean edgeChanged = (lt != this.lt) || (rt != this.rt) || (btn != this.btnMask);
             this.lx = lx;
@@ -113,7 +118,11 @@ public class MainActivity extends Activity {
         gamepadView.setVisibility(trackpadMode ? View.GONE : View.VISIBLE);
         trackpadView.setVisibility(trackpadMode ? View.VISIBLE : View.GONE);
 
-        // Floating top-center pill
+        // Floating top-center bar (Menu pill + 1-tap Cursor toggle pill)
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+
         LinearLayout menuPill = new LinearLayout(this);
         menuPill.setOrientation(LinearLayout.HORIZONTAL);
         menuPill.setGravity(Gravity.CENTER_VERTICAL);
@@ -133,12 +142,31 @@ public class MainActivity extends Activity {
         menuToggleBtn.setTypeface(Typeface.DEFAULT_BOLD);
         updateMenuPillText();
         menuPill.addView(menuToggleBtn);
+        topBar.addView(menuPill);
+
+        cursorPillBtn = new TextView(this);
+        cursorPillBtn.setTextColor(Color.WHITE);
+        cursorPillBtn.setTextSize(12);
+        cursorPillBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        cursorPillBtn.setPadding(dp(12), dp(7), dp(12), dp(7));
+        cursorPillBtn.setOnClickListener(v -> {
+            cursorOverride = !cursorOverride;
+            refreshCursorPill();
+            synchronized (sendLock) {
+                sendLock.notifyAll();
+            }
+        });
+        LinearLayout.LayoutParams curParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        curParams.leftMargin = dp(8);
+        topBar.addView(cursorPillBtn, curParams);
+        refreshCursorPill();
 
         FrameLayout.LayoutParams pillParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         pillParams.topMargin = dp(8);
-        root.addView(menuPill, pillParams);
+        root.addView(topBar, pillParams);
 
         buildMenuOverlay(root, prefs);
         buildCustomEditorOverlay(root);
@@ -660,6 +688,7 @@ public class MainActivity extends Activity {
 
     private void setInputMode(boolean isTrackpad) {
         trackpadMode = isTrackpad;
+        cursorOverride = false;
         getSharedPreferences(PREFS, MODE_PRIVATE).edit()
                 .putString("input_mode", isTrackpad ? "trackpad" : "gamepad")
                 .apply();
@@ -667,8 +696,19 @@ public class MainActivity extends Activity {
         trackpadView.setVisibility(isTrackpad ? View.VISIBLE : View.GONE);
         refreshModeButtons();
         refreshThemeList();
+        refreshCursorPill();
         updateMenuPillText();
         closeMenu();
+    }
+
+    private void refreshCursorPill() {
+        if (cursorPillBtn == null) return;
+        cursorPillBtn.setVisibility(trackpadMode ? View.GONE : View.VISIBLE);
+        cursorPillBtn.setText(cursorOverride ? "Cursor: ON" : "Cursor: OFF");
+        cursorPillBtn.setBackground(makeRoundedBg(
+                cursorOverride ? Color.parseColor("#2B6CB0") : Color.parseColor("#D91A1E26"),
+                cursorOverride ? Color.parseColor("#63B3ED") : Color.parseColor("#4A5568"),
+                dp(22), dp(1)));
     }
 
     private void refreshModeButtons() {
@@ -680,11 +720,17 @@ public class MainActivity extends Activity {
     private void selectTheme(ControllerTheme theme) {
         themeManager.setActiveThemeId(theme.id);
         gamepadView.applyTheme(theme);
+        activeThemeLocksCamera = !ControllerTheme.LOOK_MODE_JOYSTICK.equals(theme.lookMode);
+        cursorOverride = false;
+        refreshCursorPill();
         if (trackpadMode) {
             setInputMode(false);
         } else {
             updateMenuPillText();
             refreshThemeList();
+        }
+        synchronized (sendLock) {
+            sendLock.notifyAll();
         }
     }
 
@@ -848,12 +894,16 @@ public class MainActivity extends Activity {
                             gamepadView.consumeTouchDelta(touchDelta);
                             float dx = touchDelta[0] / density;
                             float dy = touchDelta[1] / density;
+                            int curFlag = cursorOverride ? 1 : 0;
+                            int lockFlag = (!cursorOverride && activeThemeLocksCamera) ? 1 : 0;
                             sb.append("{\"lx\":").append(Math.round(lx * 1000f) / 1000f)
                               .append(",\"ly\":").append(Math.round(ly * 1000f) / 1000f)
                               .append(",\"rx\":").append(Math.round(rx * 1000f) / 1000f)
                               .append(",\"ry\":").append(Math.round(ry * 1000f) / 1000f)
                               .append(",\"dx\":").append(Math.round(dx * 100f) / 100f)
                               .append(",\"dy\":").append(Math.round(dy * 100f) / 100f)
+                              .append(",\"cur\":").append(curFlag)
+                              .append(",\"lock\":").append(lockFlag)
                               .append(",\"lt\":").append(lt)
                               .append(",\"rt\":").append(rt)
                               .append(",\"btn\":").append(btnMask).append('}');
