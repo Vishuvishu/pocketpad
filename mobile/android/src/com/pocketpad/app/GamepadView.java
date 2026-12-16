@@ -262,13 +262,11 @@ public class GamepadView extends View {
                     updateLeftStick(x, y);
                 } else if (rightStickPointerId == -1) {
                     if (touchpadLook) {
-                        if (x >= getWidth() * 0.40f) {
-                            rightStickPointerId = pid;
-                            lastTouchX = x;
-                            lastTouchY = y;
-                            rx = 0f;
-                            ry = 0f;
-                        }
+                        rightStickPointerId = pid;
+                        lastTouchX = x;
+                        lastTouchY = y;
+                        rx = 0f;
+                        ry = 0f;
                     } else if (dist(x, y, rightCenterX, rightCenterY) <= stickRadius * 1.5f) {
                         rightStickPointerId = pid;
                         updateRightStick(x, y);
