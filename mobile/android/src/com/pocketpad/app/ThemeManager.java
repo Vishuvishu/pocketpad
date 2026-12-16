@@ -37,6 +37,7 @@ public class ThemeManager {
         builtInThemes.add(createTheme(
                 DEFAULT_THEME_ID,
                 "Generic (Xbox)",
+                ControllerTheme.LOOK_MODE_JOYSTICK,
                 new String[]{
                         "LT", "LB", "RT", "RB",
                         "BACK", "START", "LS", "RS",
@@ -48,6 +49,7 @@ public class ThemeManager {
         builtInThemes.add(createTheme(
                 "minecraft",
                 "Minecraft",
+                ControllerTheme.LOOK_MODE_TOUCHPAD,
                 new String[]{
                         "LT (Use)", "LB", "RT (Mine)", "RB",
                         "F5", "ESC", "SPRINT", "SNEAK",
@@ -57,13 +59,13 @@ public class ThemeManager {
         ));
     }
 
-    private static ControllerTheme createTheme(String id, String name, String[] slotLabels) {
+    private static ControllerTheme createTheme(String id, String name, String lookMode, String[] slotLabels) {
         Map<String, String> labels = new LinkedHashMap<>();
         String[] slots = ControllerTheme.ALL_SLOTS;
         for (int i = 0; i < slots.length && i < slotLabels.length; i++) {
             labels.put(slots[i], slotLabels[i]);
         }
-        return new ControllerTheme(id, name, false, labels, ControllerTheme.defaultColors());
+        return new ControllerTheme(id, name, false, lookMode, labels, ControllerTheme.defaultColors());
     }
 
     public List<ControllerTheme> getAllThemes() {
@@ -96,11 +98,11 @@ public class ThemeManager {
         return getGenericTheme();
     }
 
-    public ControllerTheme saveCustomTheme(String existingId, String name, Map<String, String> labels) {
+    public ControllerTheme saveCustomTheme(String existingId, String name, String lookMode, Map<String, String> labels) {
         String id = (existingId != null && !existingId.isEmpty())
                 ? existingId
                 : "custom_" + UUID.randomUUID().toString().substring(0, 8);
-        ControllerTheme theme = new ControllerTheme(id, name.trim(), true, labels, ControllerTheme.defaultColors());
+        ControllerTheme theme = new ControllerTheme(id, name.trim(), true, lookMode, labels, ControllerTheme.defaultColors());
 
         boolean replaced = false;
         for (int i = 0; i < customThemes.size(); i++) {

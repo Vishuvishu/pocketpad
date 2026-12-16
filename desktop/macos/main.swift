@@ -7,6 +7,8 @@ struct GamepadPacket: Decodable {
     let ly: Double
     let rx: Double
     let ry: Double
+    let dx: Double?
+    let dy: Double?
     let lt: Int
     let rt: Int
     let btn: Int
@@ -26,6 +28,7 @@ final class InputInjector {
     private var remY: Double = 0
     private var lastExpectedLoc: CGPoint?
     private var lockedMode = false
+    private var usingJoystickLook = false
     private let eventSource = CGEventSource(stateID: .hidSystemState)
 
     // macOS virtual keycodes
@@ -71,11 +74,18 @@ final class InputInjector {
         remY = 0
         lastExpectedLoc = nil
         lockedMode = false
+        usingJoystickLook = false
     }
 
     func apply(_ pkt: GamepadPacket) {
         currentRX = abs(pkt.rx) > 0.08 ? pkt.rx : 0
         currentRY = abs(pkt.ry) > 0.08 ? pkt.ry : 0
+
+        if let pdx = pkt.dx, let pdy = pkt.dy, (pdx != 0 || pdy != 0) {
+            usingJoystickLook = false
+            let scale = sensitivity / 18.0
+            applyMouseDelta(rawDx: pdx * scale * 1.5, rawDy: pdy * scale * 1.5)
+        }
 
         var desiredKeys: Set<CGKeyCode> = []
         if pkt.ly < -0.25 { desiredKeys.insert(keyW) }
@@ -138,14 +148,24 @@ final class InputInjector {
 
     private func tickMouse() {
         guard currentRX != 0 || currentRY != 0 else {
-            remX = 0
-            remY = 0
-            lastExpectedLoc = nil
-            lockedMode = false
+            if usingJoystickLook {
+                usingJoystickLook = false
+                remX = 0
+                remY = 0
+                lastExpectedLoc = nil
+                lockedMode = false
+            }
             return
         }
+        usingJoystickLook = true
         remX += curved(currentRX) * sensitivity
         remY += curved(currentRY) * sensitivity
+        applyMouseDelta(rawDx: 0, rawDy: 0)
+    }
+
+    private func applyMouseDelta(rawDx: Double, rawDy: Double) {
+        remX += rawDx
+        remY += rawDy
         let dx = Int64(remX.rounded(.towardZero))
         let dy = Int64(remY.rounded(.towardZero))
         remX -= Double(dx)

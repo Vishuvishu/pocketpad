@@ -30,6 +30,11 @@ public class GamepadView extends View {
     private float leftCenterX, leftCenterY, stickRadius;
     private float rightCenterX, rightCenterY;
 
+    private boolean touchpadLook = false;
+    private float lastTouchX = 0f, lastTouchY = 0f;
+    private float pendingTouchDx = 0f, pendingTouchDy = 0f;
+    private final Object touchDeltaLock = new Object();
+
     private static class ButtonDef {
         final String slot;
         String label;
@@ -64,6 +69,7 @@ public class GamepadView extends View {
     private final Paint btnPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint btnBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     public GamepadView(Context context) {
         super(context);
@@ -82,6 +88,10 @@ public class GamepadView extends View {
         textPaint.setColor(Color.WHITE);
         textPaint.setTextAlign(Paint.Align.CENTER);
         textPaint.setFakeBoldText(true);
+
+        hintPaint.setColor(Color.parseColor("#3DFFFFFF"));
+        hintPaint.setTextAlign(Paint.Align.CENTER);
+        hintPaint.setFakeBoldText(true);
 
         buttons.add(new ButtonDef(ControllerTheme.SLOT_LT, "LT", -1, true, false, Color.parseColor("#2D3748"), false));
         buttons.add(new ButtonDef(ControllerTheme.SLOT_LB, "LB", 1 << 4, Color.parseColor("#2D3748"), false));
@@ -108,7 +118,25 @@ public class GamepadView extends View {
             b.label = theme.getLabel(b.slot, b.label);
             b.color = theme.getColor(b.slot, b.color);
         }
+        touchpadLook = ControllerTheme.LOOK_MODE_TOUCHPAD.equals(theme.lookMode);
+        if (touchpadLook) {
+            rx = 0f;
+            ry = 0f;
+        }
+        synchronized (touchDeltaLock) {
+            pendingTouchDx = 0f;
+            pendingTouchDy = 0f;
+        }
         invalidate();
+    }
+
+    public void consumeTouchDelta(float[] out) {
+        synchronized (touchDeltaLock) {
+            out[0] = pendingTouchDx;
+            out[1] = pendingTouchDy;
+            pendingTouchDx = 0f;
+            pendingTouchDy = 0f;
+        }
     }
 
     public void setStateListener(StateListener listener) {
@@ -164,9 +192,14 @@ public class GamepadView extends View {
         canvas.drawCircle(leftCenterX, leftCenterY, stickRadius, btnBorderPaint);
         canvas.drawCircle(leftCenterX + lx * stickRadius * 0.65f, leftCenterY + ly * stickRadius * 0.65f, stickRadius * 0.45f, stickKnobPaint);
 
-        canvas.drawCircle(rightCenterX, rightCenterY, stickRadius, stickBasePaint);
-        canvas.drawCircle(rightCenterX, rightCenterY, stickRadius, btnBorderPaint);
-        canvas.drawCircle(rightCenterX + rx * stickRadius * 0.65f, rightCenterY + ry * stickRadius * 0.65f, stickRadius * 0.45f, stickKnobPaint);
+        if (!touchpadLook) {
+            canvas.drawCircle(rightCenterX, rightCenterY, stickRadius, stickBasePaint);
+            canvas.drawCircle(rightCenterX, rightCenterY, stickRadius, btnBorderPaint);
+            canvas.drawCircle(rightCenterX + rx * stickRadius * 0.65f, rightCenterY + ry * stickRadius * 0.65f, stickRadius * 0.45f, stickKnobPaint);
+        } else {
+            hintPaint.setTextSize(Math.max(20f, stickRadius * 0.22f));
+            canvas.drawText("SWIPE TO LOOK", rightCenterX, rightCenterY, hintPaint);
+        }
 
         for (ButtonDef b : buttons) {
             boolean pressed = isButtonPressed(b);
@@ -218,9 +251,19 @@ public class GamepadView extends View {
                 } else if (leftStickPointerId == -1 && dist(x, y, leftCenterX, leftCenterY) <= stickRadius * 1.5f) {
                     leftStickPointerId = pid;
                     updateLeftStick(x, y);
-                } else if (rightStickPointerId == -1 && dist(x, y, rightCenterX, rightCenterY) <= stickRadius * 1.5f) {
-                    rightStickPointerId = pid;
-                    updateRightStick(x, y);
+                } else if (rightStickPointerId == -1) {
+                    if (touchpadLook) {
+                        if (x >= getWidth() * 0.40f) {
+                            rightStickPointerId = pid;
+                            lastTouchX = x;
+                            lastTouchY = y;
+                            rx = 0f;
+                            ry = 0f;
+                        }
+                    } else if (dist(x, y, rightCenterX, rightCenterY) <= stickRadius * 1.5f) {
+                        rightStickPointerId = pid;
+                        updateRightStick(x, y);
+                    }
                 }
                 break;
             }
@@ -232,7 +275,18 @@ public class GamepadView extends View {
                     if (p == leftStickPointerId) {
                         updateLeftStick(x, y);
                     } else if (p == rightStickPointerId) {
-                        updateRightStick(x, y);
+                        if (touchpadLook) {
+                            float ddx = x - lastTouchX;
+                            float ddy = y - lastTouchY;
+                            lastTouchX = x;
+                            lastTouchY = y;
+                            synchronized (touchDeltaLock) {
+                                pendingTouchDx += ddx;
+                                pendingTouchDy += ddy;
+                            }
+                        } else {
+                            updateRightStick(x, y);
+                        }
                     }
                 }
                 break;

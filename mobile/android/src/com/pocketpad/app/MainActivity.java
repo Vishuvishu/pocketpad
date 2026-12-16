@@ -246,6 +246,51 @@ public class MainActivity extends Activity {
         nameParams.bottomMargin = dp(12);
         container.addView(nameInput, nameParams);
 
+        ControllerTheme generic = themeManager.getGenericTheme();
+        ControllerTheme baseSource = editing != null ? editing : themeManager.getActiveTheme();
+
+        final String[] selectedLookMode = { baseSource.lookMode };
+        LinearLayout lookRow = new LinearLayout(this);
+        lookRow.setOrientation(LinearLayout.HORIZONTAL);
+        lookRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams lookRowParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lookRowParams.bottomMargin = dp(12);
+
+        TextView lookLbl = new TextView(this);
+        lookLbl.setText("Right Side:");
+        lookLbl.setTextColor(Color.parseColor("#CBD5E0"));
+        lookLbl.setTextSize(13);
+        lookLbl.setTypeface(Typeface.DEFAULT_BOLD);
+        lookRow.addView(lookLbl, new LinearLayout.LayoutParams(dp(90), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Button joyModeBtn = makeStyledButton("Joystick", Color.parseColor("#2D3748"));
+        Button touchModeBtn = makeStyledButton("Touch Look (MCPE)", Color.parseColor("#2D3748"));
+        Runnable refreshLookButtons = () -> {
+            boolean isTouch = ControllerTheme.LOOK_MODE_TOUCHPAD.equals(selectedLookMode[0]);
+            joyModeBtn.setBackground(makeRoundedBg(
+                    isTouch ? Color.parseColor("#2D3748") : Color.parseColor("#2B6CB0"),
+                    isTouch ? Color.TRANSPARENT : Color.parseColor("#63B3ED"), dp(8), isTouch ? 0 : dp(1)));
+            touchModeBtn.setBackground(makeRoundedBg(
+                    isTouch ? Color.parseColor("#2B6CB0") : Color.parseColor("#2D3748"),
+                    isTouch ? Color.parseColor("#63B3ED") : Color.TRANSPARENT, dp(8), isTouch ? dp(1) : 0));
+        };
+        joyModeBtn.setOnClickListener(v -> {
+            selectedLookMode[0] = ControllerTheme.LOOK_MODE_JOYSTICK;
+            refreshLookButtons.run();
+        });
+        touchModeBtn.setOnClickListener(v -> {
+            selectedLookMode[0] = ControllerTheme.LOOK_MODE_TOUCHPAD;
+            refreshLookButtons.run();
+        });
+        refreshLookButtons.run();
+
+        LinearLayout.LayoutParams jmParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        jmParams.rightMargin = dp(8);
+        lookRow.addView(joyModeBtn, jmParams);
+        lookRow.addView(touchModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        container.addView(lookRow, lookRowParams);
+
         TextView sub = new TextView(this);
         sub.setText("Button Labels (Xbox slot -> Custom label)");
         sub.setTextColor(Color.parseColor("#90CDF4"));
@@ -254,8 +299,6 @@ public class MainActivity extends Activity {
         sub.setPadding(0, 0, 0, dp(8));
         container.addView(sub);
 
-        ControllerTheme generic = themeManager.getGenericTheme();
-        ControllerTheme baseSource = editing != null ? editing : themeManager.getActiveTheme();
         Map<String, EditText> slotInputs = new LinkedHashMap<>();
 
         String[] slots = ControllerTheme.ALL_SLOTS;
@@ -320,7 +363,8 @@ public class MainActivity extends Activity {
                 String val = entry.getValue().getText().toString().trim();
                 labels.put(entry.getKey(), val.isEmpty() ? generic.getLabel(entry.getKey(), entry.getKey()) : val);
             }
-            ControllerTheme saved = themeManager.saveCustomTheme(editing != null ? editing.id : null, themeName, labels);
+            ControllerTheme saved = themeManager.saveCustomTheme(
+                    editing != null ? editing.id : null, themeName, selectedLookMode[0], labels);
             selectTheme(saved);
             customEditorOverlay.setVisibility(View.GONE);
         });
@@ -525,11 +569,16 @@ public class MainActivity extends Activity {
         senderThread = new Thread(() -> {
             try (DatagramSocket sock = new DatagramSocket()) {
                 InetAddress addr = InetAddress.getByName(ip);
+                float[] touchDelta = new float[2];
+                float density = Math.max(1f, getResources().getDisplayMetrics().density);
                 while (running.get()) {
+                    gamepadView.consumeTouchDelta(touchDelta);
+                    float dx = touchDelta[0] / density;
+                    float dy = touchDelta[1] / density;
                     String json = String.format(
                             Locale.US,
-                            "{\"lx\":%.3f,\"ly\":%.3f,\"rx\":%.3f,\"ry\":%.3f,\"lt\":%d,\"rt\":%d,\"btn\":%d}",
-                            lx, ly, rx, ry, lt, rt, btnMask
+                            "{\"lx\":%.3f,\"ly\":%.3f,\"rx\":%.3f,\"ry\":%.3f,\"dx\":%.2f,\"dy\":%.2f,\"lt\":%d,\"rt\":%d,\"btn\":%d}",
+                            lx, ly, rx, ry, dx, dy, lt, rt, btnMask
                     );
                     byte[] data = json.getBytes(StandardCharsets.UTF_8);
                     sock.send(new DatagramPacket(data, data.length, addr, PORT));

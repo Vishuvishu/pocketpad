@@ -32,17 +32,27 @@ public class ControllerTheme {
             SLOT_A, SLOT_B, SLOT_X, SLOT_Y
     };
 
+    public static final String LOOK_MODE_JOYSTICK = "joystick";
+    public static final String LOOK_MODE_TOUCHPAD = "touchpad";
+
     public final String id;
     public final String name;
     public final boolean isCustom;
+    public final String lookMode;
     private final Map<String, String> labels;
     private final Map<String, Integer> colors;
 
     public ControllerTheme(String id, String name, boolean isCustom,
                            Map<String, String> labels, Map<String, Integer> colors) {
+        this(id, name, isCustom, LOOK_MODE_JOYSTICK, labels, colors);
+    }
+
+    public ControllerTheme(String id, String name, boolean isCustom, String lookMode,
+                           Map<String, String> labels, Map<String, Integer> colors) {
         this.id = id;
         this.name = name;
         this.isCustom = isCustom;
+        this.lookMode = LOOK_MODE_TOUCHPAD.equals(lookMode) ? LOOK_MODE_TOUCHPAD : LOOK_MODE_JOYSTICK;
         this.labels = new LinkedHashMap<>(labels);
         this.colors = colors != null ? new LinkedHashMap<>(colors) : Collections.emptyMap();
     }
@@ -65,6 +75,7 @@ public class ControllerTheme {
         JSONObject obj = new JSONObject();
         obj.put("id", id);
         obj.put("name", name);
+        obj.put("lookMode", lookMode);
         JSONObject lblObj = new JSONObject();
         for (String slot : ALL_SLOTS) {
             lblObj.put(slot, getLabel(slot, slot.toUpperCase()));
@@ -76,6 +87,7 @@ public class ControllerTheme {
     public static ControllerTheme fromJson(JSONObject obj) throws JSONException {
         String id = obj.getString("id");
         String name = obj.getString("name");
+        String lookMode = obj.optString("lookMode", LOOK_MODE_JOYSTICK);
         JSONObject lblObj = obj.getJSONObject("labels");
         Map<String, String> labels = new LinkedHashMap<>();
         for (String slot : ALL_SLOTS) {
@@ -83,7 +95,7 @@ public class ControllerTheme {
                 labels.put(slot, lblObj.getString(slot));
             }
         }
-        return new ControllerTheme(id, name, true, labels, defaultColors());
+        return new ControllerTheme(id, name, true, lookMode, labels, defaultColors());
     }
 
     public static Map<String, Integer> defaultColors() {
