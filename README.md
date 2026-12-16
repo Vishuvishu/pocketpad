@@ -33,8 +33,17 @@
 ### 1. Install Desktop Receiver (macOS)
 1. Download `PocketPad-macOS-arm64.dmg` from Releases (or build it below).
 2. Open the `.dmg` and drag **PocketPad** into **Applications**.
-3. On first launch, right-click **PocketPad** → **Open** (or run `xattr -cr "/Applications/PocketPad.app"` if macOS shows an unidentified-developer warning).
+3. If macOS says *"Apple could not verify PocketPad is free of malware"* (Gatekeeper quarantine on ad-hoc signed apps), remove the quarantine flag in Terminal:
+   ```bash
+   xattr -cr "/Applications/PocketPad.app"
+   ```
+   Then open **PocketPad** normally from **Applications** (or allow it via **System Settings → Privacy & Security → Open Anyway**).
 4. Click **Grant Permission** inside PocketPad to enable **Accessibility** in **System Settings → Privacy & Security** so it can send keyboard and mouse events to games.
+   - **Updating from an older version?** Because the app is ad-hoc signed, macOS can keep a stale Accessibility entry after replacing `PocketPad.app` (packets arrive in the Mac window, but cursor/keys do not respond). Reset and re-grant it with:
+     ```bash
+     tccutil reset Accessibility com.pocketpad.app
+     ```
+     Then relaunch PocketPad and re-enable it in **System Settings → Privacy & Security → Accessibility**.
 
 ### 2. Install Mobile Controller (Android)
 1. Transfer and install `PocketPad-Android.apk` on your Android phone (enable *Install unknown apps* if prompted).
