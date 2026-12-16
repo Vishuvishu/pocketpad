@@ -188,7 +188,7 @@ final class InputInjector {
         if !lockedMode {
             if let prev = lastLoc, hypot(loc.x - prev.x, loc.y - prev.y) < 0.5 {
                 frozenCount += 1
-                if frozenCount >= 3 {
+                if frozenCount >= 1 {
                     lockedMode = true
                 }
             } else {
@@ -229,7 +229,7 @@ final class InputInjector {
         default: return
         }
         let ev = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: loc, mouseButton: button)
-        ev?.post(tap: .cghidEventTap)
+        ev?.post(tap: lockedMode ? .cgSessionEventTap : .cghidEventTap)
     }
 
     private func postScroll(delta: Int32) {
