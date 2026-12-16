@@ -29,7 +29,6 @@ final class InputInjector {
     private var lastLoc: CGPoint?
     private var frozenCount = 0
     private var lockedMode = false
-    private var lastMouseMoveTime = Date.distantPast
     private var lastApplyTime = Date.distantPast
 
     // macOS virtual keycodes
@@ -58,6 +57,9 @@ final class InputInjector {
         timer?.invalidate()
         timer = nil
         releaseAll()
+        lastLoc = nil
+        frozenCount = 0
+        lockedMode = false
     }
 
     func releaseAll() {
@@ -78,9 +80,6 @@ final class InputInjector {
         currentRY = 0
         remX = 0
         remY = 0
-        lastLoc = nil
-        frozenCount = 0
-        lockedMode = false
     }
 
     func apply(_ pkt: GamepadPacket) {
@@ -114,6 +113,11 @@ final class InputInjector {
 
         for key in desiredKeys.subtracting(prevKeys) {
             postKey(key, down: true)
+            if key == keyEsc || key == keyE {
+                lockedMode = false
+                frozenCount = 0
+                lastLoc = nil
+            }
         }
         for key in prevKeys.subtracting(desiredKeys) {
             postKey(key, down: false)
@@ -166,14 +170,6 @@ final class InputInjector {
     }
 
     private func applyMouseDelta(rawDx: Double, rawDy: Double) {
-        let now = Date()
-        if now.timeIntervalSince(lastMouseMoveTime) > 0.15 {
-            lastLoc = nil
-            frozenCount = 0
-            lockedMode = false
-        }
-        lastMouseMoveTime = now
-
         remX += rawDx
         remY += rawDy
         let dx = Int64(remX.rounded(.towardZero))
@@ -185,7 +181,13 @@ final class InputInjector {
         let loc = CGEvent(source: nil)?.location ?? CGPoint(x: 400, y: 400)
         let moveType: CGEventType = prevLeftDown ? .leftMouseDragged : (prevRightDown ? .rightMouseDragged : .mouseMoved)
 
-        if !lockedMode {
+        if lockedMode {
+            if let prev = lastLoc, hypot(loc.x - prev.x, loc.y - prev.y) > 2.0 {
+                // OS cursor actually moved on its own (e.g. menu/desktop), exit lockedMode
+                lockedMode = false
+                frozenCount = 0
+            }
+        } else {
             if let prev = lastLoc, hypot(loc.x - prev.x, loc.y - prev.y) < 0.5 {
                 frozenCount += 1
                 if frozenCount >= 1 {
@@ -194,8 +196,8 @@ final class InputInjector {
             } else {
                 frozenCount = 0
             }
-            lastLoc = loc
         }
+        lastLoc = loc
 
         if lockedMode {
             if let ev = CGEvent(mouseEventSource: nil, mouseType: moveType, mouseCursorPosition: loc, mouseButton: .left) {
