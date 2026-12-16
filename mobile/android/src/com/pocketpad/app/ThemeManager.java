@@ -60,10 +60,10 @@ public class ThemeManager {
                 ControllerTheme.SLOT_RS,
                 ControllerTheme.SLOT_A,
                 new String[]{
-                        "LT (Use)", "LB", "RT (Mine)", "RB",
+                        "USE", "LB", "MINE", "RB",
                         "F5", "ESC", "SPRINT", "SNEAK",
                         "CHAT", "TAB",
-                        "A", "B", "X", "Y"
+                        "JUMP", "DROP", "INV", "OFFHAND"
                 },
                 null
         ));
