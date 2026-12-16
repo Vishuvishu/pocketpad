@@ -31,4 +31,9 @@ rm -f "$DMG_PATH"
 ln -s /Applications "$BUILD_DIR/Applications"
 hdiutil create -volname "PocketPad" -srcfolder "$BUILD_DIR" -ov -format UDZO "$DMG_PATH"
 
+if [ -z "${CI:-}" ] && command -v tccutil >/dev/null 2>&1; then
+  echo "Resetting local Accessibility entry for com.pocketpad.app..."
+  tccutil reset Accessibility com.pocketpad.app >/dev/null 2>&1 || true
+fi
+
 echo "Done: $DMG_PATH"
