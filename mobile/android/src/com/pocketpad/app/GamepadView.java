@@ -197,16 +197,18 @@ public class GamepadView extends View {
     protected void onDraw(Canvas canvas) {
         canvas.drawRect(0, 0, getWidth(), getHeight(), bgPaint);
 
-        canvas.drawCircle(leftCenterX, leftCenterY, stickRadius, stickBasePaint);
-        canvas.drawCircle(leftCenterX, leftCenterY, stickRadius, btnBorderPaint);
-        int origKnobColor = stickKnobPaint.getColor();
-        if (leftStickSprint) {
-            stickKnobPaint.setColor(Color.parseColor("#38A169"));
-        } else if (leftStickSneak) {
-            stickKnobPaint.setColor(Color.parseColor("#D69E2E"));
+        if (!touchpadLook || leftStickPointerId != -1) {
+            canvas.drawCircle(leftCenterX, leftCenterY, stickRadius, stickBasePaint);
+            canvas.drawCircle(leftCenterX, leftCenterY, stickRadius, btnBorderPaint);
+            int origKnobColor = stickKnobPaint.getColor();
+            if (leftStickSprint) {
+                stickKnobPaint.setColor(Color.parseColor("#38A169"));
+            } else if (leftStickSneak) {
+                stickKnobPaint.setColor(Color.parseColor("#D69E2E"));
+            }
+            canvas.drawCircle(leftCenterX + lx * stickRadius * 0.65f, leftCenterY + ly * stickRadius * 0.65f, stickRadius * 0.45f, stickKnobPaint);
+            stickKnobPaint.setColor(origKnobColor);
         }
-        canvas.drawCircle(leftCenterX + lx * stickRadius * 0.65f, leftCenterY + ly * stickRadius * 0.65f, stickRadius * 0.45f, stickKnobPaint);
-        stickKnobPaint.setColor(origKnobColor);
 
         if (!touchpadLook) {
             canvas.drawCircle(rightCenterX, rightCenterY, stickRadius, stickBasePaint);
@@ -275,9 +277,11 @@ public class GamepadView extends View {
                 ButtonDef hit = findButton(x, y);
                 if (hit != null) {
                     pointerToButton.put(pid, hit);
-                } else if (leftStickPointerId == -1 && (dist(x, y, leftCenterX, leftCenterY) <= stickRadius * 2.3f || (x < getWidth() * 0.36f && y > getHeight() * 0.22f))) {
+                } else if (leftStickPointerId == -1 && (touchpadLook ? (x < getWidth() * 0.45f) : (dist(x, y, leftCenterX, leftCenterY) <= stickRadius * 2.3f || (x < getWidth() * 0.36f && y > getHeight() * 0.22f)))) {
                     leftStickPointerId = pid;
                     if (touchpadLook) {
+                        leftCenterX = x;
+                        leftCenterY = y;
                         long now = System.currentTimeMillis();
                         if (now - lastLeftTapTime <= 380L) {
                             leftTapCount = (leftTapCount >= 3) ? 1 : (leftTapCount + 1);
@@ -287,8 +291,11 @@ public class GamepadView extends View {
                         lastLeftTapTime = now;
                         leftStickSprint = (leftTapCount == 2);
                         leftStickSneak = (leftTapCount == 3);
+                        lx = 0f;
+                        ly = 0f;
+                    } else {
+                        updateLeftStick(x, y);
                     }
-                    updateLeftStick(x, y);
                 } else if (rightStickPointerId == -1) {
                     if (touchpadLook) {
                         rightStickPointerId = pid;
