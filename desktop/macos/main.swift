@@ -215,12 +215,12 @@ final class InputInjector {
     }
 
     private func postKey(_ keyCode: CGKeyCode, down: Bool) {
-        let ev = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: down)
+        let ev = CGEvent(keyboardEventSource: eventSource, virtualKey: keyCode, keyDown: down)
         ev?.post(tap: .cghidEventTap)
     }
 
     private func postMouseButton(_ button: CGMouseButton, down: Bool) {
-        let loc = CGEvent(source: nil)?.location ?? CGPoint(x: 400, y: 400)
+        let loc = CGEvent(source: eventSource)?.location ?? CGPoint(x: 400, y: 400)
         let type: CGEventType
         switch (button, down) {
         case (.left, true): type = .leftMouseDown
@@ -229,7 +229,7 @@ final class InputInjector {
         case (.right, false): type = .rightMouseUp
         default: return
         }
-        let ev = CGEvent(mouseEventSource: nil, mouseType: type, mouseCursorPosition: loc, mouseButton: button)
+        let ev = CGEvent(mouseEventSource: eventSource, mouseType: type, mouseCursorPosition: loc, mouseButton: button)
         ev?.post(tap: .cghidEventTap)
     }
 
@@ -340,6 +340,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func requestAccessibility() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
         refreshStatus()
     }
 
