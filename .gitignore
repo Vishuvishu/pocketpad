@@ -1,0 +1,8 @@
+# Build artifacts
+desktop/macos/build/
+mobile/android/build/
+*.keystore
+dist/
+
+# macOS
+.DS_Store
