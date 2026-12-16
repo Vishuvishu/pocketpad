@@ -152,10 +152,13 @@ final class InputInjector {
                 tpSwipeFired = true
                 if abs(tpSwipeX) > abs(tpSwipeY) {
                     // Ctrl + Left (123) / Right (124) -> Switch Space
-                    postModifiedKey(tpSwipeX > 0 ? 123 : 124, flags: .maskControl)
+                    postModifiedKey(tpSwipeX > 0 ? 123 : 124, flags: [.maskControl, .maskSecondaryFn, .maskNumericPad], modKey: keyCtrl)
+                } else if tpSwipeY < 0 {
+                    // Swipe Up -> Native Mission Control animation
+                    NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Mission Control.app"))
                 } else {
-                    // Ctrl + Up (126) -> Mission Control, Ctrl + Down (125) -> App Expose
-                    postModifiedKey(tpSwipeY < 0 ? 126 : 125, flags: .maskControl)
+                    // Swipe Down -> App Expose (Ctrl + Down)
+                    postModifiedKey(125, flags: [.maskControl, .maskSecondaryFn, .maskNumericPad], modKey: keyCtrl)
                 }
             }
         }
@@ -166,7 +169,10 @@ final class InputInjector {
         ev?.post(tap: .cghidEventTap)
     }
 
-    private func postModifiedKey(_ keyCode: CGKeyCode, flags: CGEventFlags) {
+    private func postModifiedKey(_ keyCode: CGKeyCode, flags: CGEventFlags, modKey: CGKeyCode? = nil) {
+        if let mk = modKey {
+            postKey(mk, down: true)
+        }
         if let down = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: true) {
             down.flags = flags
             down.post(tap: .cghidEventTap)
@@ -174,6 +180,9 @@ final class InputInjector {
         if let up = CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: false) {
             up.flags = flags
             up.post(tap: .cghidEventTap)
+        }
+        if let mk = modKey {
+            postKey(mk, down: false)
         }
     }
 
