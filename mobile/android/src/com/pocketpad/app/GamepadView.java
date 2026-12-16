@@ -35,6 +35,11 @@ public class GamepadView extends View {
     private float pendingTouchDx = 0f, pendingTouchDy = 0f;
     private final Object touchDeltaLock = new Object();
 
+    private long lastLeftTapTime = 0L;
+    private int leftTapCount = 0;
+    private boolean leftStickSprint = false;
+    private boolean leftStickSneak = false;
+
     private static class ButtonDef {
         final String slot;
         String label;
@@ -190,7 +195,14 @@ public class GamepadView extends View {
 
         canvas.drawCircle(leftCenterX, leftCenterY, stickRadius, stickBasePaint);
         canvas.drawCircle(leftCenterX, leftCenterY, stickRadius, btnBorderPaint);
+        int origKnobColor = stickKnobPaint.getColor();
+        if (leftStickSprint) {
+            stickKnobPaint.setColor(Color.parseColor("#38A169"));
+        } else if (leftStickSneak) {
+            stickKnobPaint.setColor(Color.parseColor("#D69E2E"));
+        }
         canvas.drawCircle(leftCenterX + lx * stickRadius * 0.65f, leftCenterY + ly * stickRadius * 0.65f, stickRadius * 0.45f, stickKnobPaint);
+        stickKnobPaint.setColor(origKnobColor);
 
         if (!touchpadLook) {
             canvas.drawCircle(rightCenterX, rightCenterY, stickRadius, stickBasePaint);
@@ -249,6 +261,8 @@ public class GamepadView extends View {
                 ly = 0f;
                 rx = 0f;
                 ry = 0f;
+                leftStickSprint = false;
+                leftStickSneak = false;
                 // fall through
             case MotionEvent.ACTION_POINTER_DOWN: {
                 float x = event.getX(idx);
@@ -257,8 +271,19 @@ public class GamepadView extends View {
                 ButtonDef hit = findButton(x, y);
                 if (hit != null) {
                     pointerToButton.put(pid, hit);
-                } else if (leftStickPointerId == -1 && dist(x, y, leftCenterX, leftCenterY) <= stickRadius * 1.5f) {
+                } else if (leftStickPointerId == -1 && (dist(x, y, leftCenterX, leftCenterY) <= stickRadius * 2.3f || (x < getWidth() * 0.36f && y > getHeight() * 0.22f))) {
                     leftStickPointerId = pid;
+                    if (touchpadLook) {
+                        long now = System.currentTimeMillis();
+                        if (now - lastLeftTapTime <= 380L) {
+                            leftTapCount = (leftTapCount >= 3) ? 1 : (leftTapCount + 1);
+                        } else {
+                            leftTapCount = 1;
+                        }
+                        lastLeftTapTime = now;
+                        leftStickSprint = (leftTapCount == 2);
+                        leftStickSneak = (leftTapCount == 3);
+                    }
                     updateLeftStick(x, y);
                 } else if (rightStickPointerId == -1) {
                     if (touchpadLook) {
@@ -267,7 +292,7 @@ public class GamepadView extends View {
                         lastTouchY = y;
                         rx = 0f;
                         ry = 0f;
-                    } else if (dist(x, y, rightCenterX, rightCenterY) <= stickRadius * 1.5f) {
+                    } else if (dist(x, y, rightCenterX, rightCenterY) <= stickRadius * 2.2f) {
                         rightStickPointerId = pid;
                         updateRightStick(x, y);
                     }
@@ -304,6 +329,8 @@ public class GamepadView extends View {
                     leftStickPointerId = -1;
                     lx = 0f;
                     ly = 0f;
+                    leftStickSprint = false;
+                    leftStickSneak = false;
                 } else if (pid == rightStickPointerId) {
                     rightStickPointerId = -1;
                     rx = 0f;
@@ -321,6 +348,8 @@ public class GamepadView extends View {
                 ly = 0f;
                 rx = 0f;
                 ry = 0f;
+                leftStickSprint = false;
+                leftStickSneak = false;
                 break;
             }
         }
@@ -342,6 +371,8 @@ public class GamepadView extends View {
             else if (b.isRT) rt = 255;
             else btnMask |= b.bit;
         }
+        if (leftStickSprint) btnMask |= (1 << 6);
+        if (leftStickSneak) btnMask |= (1 << 7);
     }
 
     private ButtonDef findButton(float x, float y) {
