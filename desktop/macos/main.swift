@@ -129,7 +129,7 @@ final class InputInjector {
             tpPinchAcc = 0
         case 1:
             if tp.dx != 0 || tp.dy != 0 {
-                applyMouseDelta(rawDx: tp.dx * scale * 1.4, rawDy: tp.dy * scale * 1.4)
+                applyMouseDelta(rawDx: tp.dx * scale * 1.4, rawDy: tp.dy * scale * 1.4, allowLockDetection: false)
             }
         case 2:
             tpPinchAcc += tp.pinch
@@ -273,7 +273,7 @@ final class InputInjector {
         applyMouseDelta(rawDx: 0, rawDy: 0)
     }
 
-    private func applyMouseDelta(rawDx: Double, rawDy: Double) {
+    private func applyMouseDelta(rawDx: Double, rawDy: Double, allowLockDetection: Bool = true) {
         remX += rawDx
         remY += rawDy
         let dx = Int64(remX.rounded(.towardZero))
@@ -285,7 +285,10 @@ final class InputInjector {
         let loc = CGEvent(source: nil)?.location ?? CGPoint(x: 400, y: 400)
         let moveType: CGEventType = prevLeftDown ? .leftMouseDragged : (prevRightDown ? .rightMouseDragged : .mouseMoved)
 
-        if lockedMode {
+        if !allowLockDetection {
+            lockedMode = false
+            frozenCount = 0
+        } else if lockedMode {
             if let prev = lastLoc, hypot(loc.x - prev.x, loc.y - prev.y) > 2.0 {
                 // OS cursor actually moved on its own (e.g. menu/desktop), exit lockedMode
                 lockedMode = false
@@ -294,7 +297,7 @@ final class InputInjector {
         } else {
             if let prev = lastLoc, hypot(loc.x - prev.x, loc.y - prev.y) < 0.5 {
                 frozenCount += 1
-                if frozenCount >= 1 {
+                if frozenCount >= 4 {
                     lockedMode = true
                 }
             } else {
