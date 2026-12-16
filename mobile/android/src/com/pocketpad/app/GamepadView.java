@@ -131,6 +131,9 @@ public class GamepadView extends View {
         if (touchpadLook) {
             rx = 0f;
             ry = 0f;
+        } else if (getWidth() > 0 && getHeight() > 0) {
+            leftCenterX = getWidth() * 0.18f;
+            leftCenterY = getHeight() * 0.56f;
         }
         synchronized (touchDeltaLock) {
             pendingTouchDx = 0f;
