@@ -98,11 +98,12 @@ public class ThemeManager {
         return getGenericTheme();
     }
 
-    public ControllerTheme saveCustomTheme(String existingId, String name, String lookMode, Map<String, String> labels) {
+    public ControllerTheme saveCustomTheme(String existingId, String name, String lookMode,
+                                         Map<String, String> labels, Map<String, String> mappings) {
         String id = (existingId != null && !existingId.isEmpty())
                 ? existingId
                 : "custom_" + UUID.randomUUID().toString().substring(0, 8);
-        ControllerTheme theme = new ControllerTheme(id, name.trim(), true, lookMode, labels, ControllerTheme.defaultColors());
+        ControllerTheme theme = new ControllerTheme(id, name.trim(), true, lookMode, labels, ControllerTheme.defaultColors(), mappings);
 
         boolean replaced = false;
         for (int i = 0; i < customThemes.size(); i++) {

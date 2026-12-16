@@ -43,9 +43,9 @@ public class GamepadView extends View {
     private static class ButtonDef {
         final String slot;
         String label;
-        final int bit;
-        final boolean isLT;
-        final boolean isRT;
+        int bit;
+        boolean isLT;
+        boolean isRT;
         int color;
         final RectF rect = new RectF();
         final boolean round;
@@ -122,6 +122,10 @@ public class GamepadView extends View {
         for (ButtonDef b : buttons) {
             b.label = theme.getLabel(b.slot, b.label);
             b.color = theme.getColor(b.slot, b.color);
+            String actionSlot = theme.getMappedAction(b.slot);
+            b.isLT = ControllerTheme.isLTSlot(actionSlot);
+            b.isRT = ControllerTheme.isRTSlot(actionSlot);
+            b.bit = ControllerTheme.getBitForSlot(actionSlot);
         }
         touchpadLook = ControllerTheme.LOOK_MODE_TOUCHPAD.equals(theme.lookMode);
         if (touchpadLook) {

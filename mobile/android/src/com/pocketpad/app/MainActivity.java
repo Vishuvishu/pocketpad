@@ -292,7 +292,7 @@ public class MainActivity extends Activity {
         container.addView(lookRow, lookRowParams);
 
         TextView sub = new TextView(this);
-        sub.setText("Button Labels (Xbox slot -> Custom label)");
+        sub.setText("Button Mapping & Labels (Position -> Function & Label)");
         sub.setTextColor(Color.parseColor("#90CDF4"));
         sub.setTextSize(13);
         sub.setTypeface(Typeface.DEFAULT_BOLD);
@@ -300,40 +300,43 @@ public class MainActivity extends Activity {
         container.addView(sub);
 
         Map<String, EditText> slotInputs = new LinkedHashMap<>();
+        Map<String, String> slotMappings = new LinkedHashMap<>();
 
         String[] slots = ControllerTheme.ALL_SLOTS;
-        for (int i = 0; i < slots.length; i += 2) {
+        for (String slot : slots) {
+            String genericName = generic.getLabel(slot, slot.toUpperCase());
+            String currentVal = baseSource.getLabel(slot, genericName);
+            String mappedTarget = baseSource.getMappedAction(slot);
+            slotMappings.put(slot, mappedTarget);
+
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             rowParams.bottomMargin = dp(8);
 
-            for (int j = 0; j < 2 && (i + j) < slots.length; j++) {
-                String slot = slots[i + j];
-                String genericName = generic.getLabel(slot, slot.toUpperCase());
-                String currentVal = baseSource.getLabel(slot, genericName);
+            TextView lbl = new TextView(this);
+            lbl.setText(genericName);
+            lbl.setTextColor(Color.parseColor("#CBD5E0"));
+            lbl.setTextSize(12);
+            lbl.setTypeface(Typeface.DEFAULT_BOLD);
+            lbl.setWidth(dp(56));
+            row.addView(lbl);
 
-                LinearLayout cell = new LinearLayout(this);
-                cell.setOrientation(LinearLayout.HORIZONTAL);
-                cell.setGravity(Gravity.CENTER_VERTICAL);
+            String mappedLabel = generic.getLabel(mappedTarget, mappedTarget.toUpperCase());
+            Button fnBtn = makeStyledButton("Fn: " + mappedLabel + " ▾", Color.parseColor("#2D3748"));
+            fnBtn.setPadding(dp(10), dp(8), dp(10), dp(8));
+            LinearLayout.LayoutParams fnParams = new LinearLayout.LayoutParams(dp(120), ViewGroup.LayoutParams.WRAP_CONTENT);
+            fnParams.rightMargin = dp(8);
 
-                TextView lbl = new TextView(this);
-                lbl.setText(genericName);
-                lbl.setTextColor(Color.parseColor("#CBD5E0"));
-                lbl.setTextSize(12);
-                lbl.setTypeface(Typeface.DEFAULT_BOLD);
-                lbl.setWidth(dp(56));
-                cell.addView(lbl);
+            EditText et = makeDarkEditText(mappedLabel, currentVal);
+            slotInputs.put(slot, et);
 
-                EditText et = makeDarkEditText(genericName, currentVal);
-                slotInputs.put(slot, et);
-                cell.addView(et, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            fnBtn.setOnClickListener(v -> showActionPicker(slot, slotMappings, generic, fnBtn, et));
+            row.addView(fnBtn, fnParams);
+            row.addView(et, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                LinearLayout.LayoutParams cellParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-                if (j == 0) cellParams.rightMargin = dp(10);
-                row.addView(cell, cellParams);
-            }
             container.addView(row, rowParams);
         }
 
@@ -364,7 +367,7 @@ public class MainActivity extends Activity {
                 labels.put(entry.getKey(), val.isEmpty() ? generic.getLabel(entry.getKey(), entry.getKey()) : val);
             }
             ControllerTheme saved = themeManager.saveCustomTheme(
-                    editing != null ? editing.id : null, themeName, selectedLookMode[0], labels);
+                    editing != null ? editing.id : null, themeName, selectedLookMode[0], labels, slotMappings);
             selectTheme(saved);
             customEditorOverlay.setVisibility(View.GONE);
         });
@@ -380,6 +383,64 @@ public class MainActivity extends Activity {
         editorParams.bottomMargin = dp(16);
         customEditorOverlay.addView(scroll, editorParams);
         customEditorOverlay.setVisibility(View.VISIBLE);
+    }
+
+    private void showActionPicker(String physicalSlot, Map<String, String> slotMappings,
+                                  ControllerTheme generic, Button fnBtn, EditText labelInput) {
+        FrameLayout pickerBackdrop = new FrameLayout(this);
+        pickerBackdrop.setBackgroundColor(Color.parseColor("#CC000000"));
+        pickerBackdrop.setOnClickListener(v -> customEditorOverlay.removeView(pickerBackdrop));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackground(makeRoundedBg(Color.parseColor("#181C23"), Color.parseColor("#4A5568"), dp(12), dp(1)));
+        scroll.setPadding(dp(14), dp(12), dp(14), dp(12));
+        scroll.setOnClickListener(v -> {});
+
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+
+        TextView title = new TextView(this);
+        title.setText("Map " + generic.getLabel(physicalSlot, physicalSlot.toUpperCase()) + " Button To:");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(15);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setPadding(0, 0, 0, dp(8));
+        list.addView(title);
+
+        String currentTarget = slotMappings.get(physicalSlot);
+        for (String targetSlot : ControllerTheme.ALL_SLOTS) {
+            String targetName = generic.getLabel(targetSlot, targetSlot.toUpperCase());
+            boolean selected = targetSlot.equals(currentTarget);
+            Button item = makeStyledButton(
+                    (selected ? "●  " : "○  ") + targetName,
+                    selected ? Color.parseColor("#2B6CB0") : Color.parseColor("#20252E"));
+            item.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            item.setOnClickListener(v -> {
+                String prevTarget = slotMappings.get(physicalSlot);
+                String prevTargetName = prevTarget != null ? generic.getLabel(prevTarget, prevTarget.toUpperCase()) : "";
+                slotMappings.put(physicalSlot, targetSlot);
+                fnBtn.setText("Fn: " + targetName + " ▾");
+                String curTxt = labelInput.getText().toString().trim();
+                if (curTxt.isEmpty() || curTxt.equalsIgnoreCase(prevTargetName)) {
+                    labelInput.setText(targetName);
+                }
+                customEditorOverlay.removeView(pickerBackdrop);
+            });
+            LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            ip.bottomMargin = dp(6);
+            list.addView(item, ip);
+        }
+
+        scroll.addView(list, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams sp = new FrameLayout.LayoutParams(
+                dp(260), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        sp.topMargin = dp(20);
+        sp.bottomMargin = dp(20);
+        pickerBackdrop.addView(scroll, sp);
+        customEditorOverlay.addView(pickerBackdrop, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     private void refreshThemeList() {
