@@ -40,12 +40,18 @@ public class MainActivity extends Activity {
 
     private TextView menuToggleBtn;
     private TextView cursorPillBtn;
+    private TextView homeStatusText;
+    private View homeStatusDot;
     private View statusDot;
     private FrameLayout menuOverlay;
     private LinearLayout themeListContainer;
     private FrameLayout customEditorOverlay;
     private Button gamepadModeBtn;
     private Button trackpadModeBtn;
+    private Button launchGamepadBtn;
+    private Button launchTrackpadBtn;
+    private TextView activeThemeBadge;
+    private boolean isOnHome = true;
 
     private ThemeManager themeManager;
 
@@ -119,7 +125,7 @@ public class MainActivity extends Activity {
         gamepadView.setVisibility(trackpadMode ? View.GONE : View.VISIBLE);
         trackpadView.setVisibility(trackpadMode ? View.VISIBLE : View.GONE);
 
-        // Floating top-center bar (Menu pill + 1-tap Cursor toggle pill)
+        // Floating top-center bar (Home pill + 1-tap Cursor toggle pill)
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
@@ -128,7 +134,7 @@ public class MainActivity extends Activity {
         menuPill.setOrientation(LinearLayout.HORIZONTAL);
         menuPill.setGravity(Gravity.CENTER_VERTICAL);
         menuPill.setPadding(dp(14), dp(7), dp(14), dp(7));
-        menuPill.setBackground(makeRoundedBg(Color.parseColor("#D91A1E26"), Color.parseColor("#4A5568"), dp(22), dp(1)));
+        menuPill.setBackground(makeRoundedBg(Color.parseColor("#D9161B24"), Color.parseColor("#3B475C"), dp(22), dp(1)));
         menuPill.setOnClickListener(v -> openMenu());
 
         statusDot = new View(this);
@@ -173,6 +179,9 @@ public class MainActivity extends Activity {
         buildMenuOverlay(root, prefs);
         buildCustomEditorOverlay(root);
 
+        // Open directly on the Home Screen instead of dropping straight into Trackpad/Gamepad
+        openMenu();
+
         setContentView(root);
     }
 
@@ -190,44 +199,83 @@ public class MainActivity extends Activity {
 
     private void buildMenuOverlay(FrameLayout root, SharedPreferences prefs) {
         menuOverlay = new FrameLayout(this);
-        menuOverlay.setBackgroundColor(Color.parseColor("#BF000000"));
-        menuOverlay.setVisibility(View.GONE);
-        menuOverlay.setOnClickListener(v -> closeMenu());
+        menuOverlay.setBackgroundColor(Color.parseColor("#0D1117"));
+        menuOverlay.setVisibility(View.VISIBLE);
+        menuOverlay.setClickable(true);
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackground(makeRoundedBg(Color.parseColor("#141820"), Color.parseColor("#3B4556"), dp(16), dp(1)));
-        scroll.setPadding(dp(18), dp(16), dp(18), dp(16));
-        scroll.setOnClickListener(v -> {});
+        scroll.setFillViewport(true);
 
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(24), dp(18), dp(24), dp(20));
 
-        // Header
+        // Top Home Header
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams headerLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        headerLp.bottomMargin = dp(16);
 
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.VERTICAL);
         TextView title = new TextView(this);
         title.setText("PocketPad");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(20);
+        title.setTextSize(24);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        brand.addView(title);
 
-        Button closeBtn = makeStyledButton("✕ Close", Color.parseColor("#2D3748"));
-        closeBtn.setOnClickListener(v -> closeMenu());
-        header.addView(closeBtn);
-        panel.addView(header);
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Local Wi-Fi Gamepad & Trackpad");
+        subtitle.setTextColor(Color.parseColor("#8B949E"));
+        subtitle.setTextSize(12);
+        brand.addView(subtitle);
+        header.addView(brand, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Connection card
+        // Live connection status pill
+        LinearLayout statusPill = new LinearLayout(this);
+        statusPill.setOrientation(LinearLayout.HORIZONTAL);
+        statusPill.setGravity(Gravity.CENTER_VERTICAL);
+        statusPill.setPadding(dp(12), dp(6), dp(12), dp(6));
+        statusPill.setBackground(makeRoundedBg(Color.parseColor("#161B22"), Color.parseColor("#30363D"), dp(20), dp(1)));
+
+        homeStatusDot = new View(this);
+        homeStatusDot.setBackground(makeRoundedBg(Color.parseColor("#8B949E"), Color.TRANSPARENT, dp(5), 0));
+        LinearLayout.LayoutParams hdLp = new LinearLayout.LayoutParams(dp(8), dp(8));
+        hdLp.rightMargin = dp(7);
+        statusPill.addView(homeStatusDot, hdLp);
+
+        homeStatusText = new TextView(this);
+        homeStatusText.setText("Disconnected");
+        homeStatusText.setTextColor(Color.parseColor("#C9D1D9"));
+        homeStatusText.setTextSize(12);
+        homeStatusText.setTypeface(Typeface.DEFAULT_BOLD);
+        statusPill.addView(homeStatusText);
+        header.addView(statusPill);
+        page.addView(header, headerLp);
+
+        // Two-column landscape dashboard
+        LinearLayout columns = new LinearLayout(this);
+        columns.setOrientation(LinearLayout.HORIZONTAL);
+        columns.setWeightSum(2f);
+
+        // LEFT COLUMN: Connection Card
+        LinearLayout leftCol = new LinearLayout(this);
+        leftCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        leftLp.rightMargin = dp(12);
+
         LinearLayout connCard = makeCard();
+        ((LinearLayout.LayoutParams) connCard.getLayoutParams()).topMargin = 0;
         connCard.addView(makeCardTitle("Desktop Connection"));
 
         statusText = new TextView(this);
-        statusText.setText("Disconnected");
-        statusText.setTextColor(Color.parseColor("#A0AEC0"));
+        statusText.setText("Not connected yet");
+        statusText.setTextColor(Color.parseColor("#8B949E"));
         statusText.setTextSize(13);
-        statusText.setPadding(0, 0, 0, dp(8));
+        statusText.setPadding(0, 0, 0, dp(10));
         connCard.addView(statusText);
 
         ipInput = makeDarkEditText("Desktop Wi-Fi IP (e.g. 192.168.1.10)", prefs.getString("last_ip", ""));
@@ -239,37 +287,67 @@ public class MainActivity extends Activity {
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        findBtn = makeStyledButton("Auto-Find Mac", Color.parseColor("#2D3748"));
+        findBtn = makeStyledButton("Auto-Find Mac", Color.parseColor("#21262D"));
+        findBtn.setBackground(makeRoundedBg(Color.parseColor("#21262D"), Color.parseColor("#3B475C"), dp(8), dp(1)));
         findBtn.setOnClickListener(v -> discoverDesktop());
         LinearLayout.LayoutParams findParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         findParams.rightMargin = dp(8);
         btnRow.addView(findBtn, findParams);
 
-        connectBtn = makeStyledButton("Connect", Color.parseColor("#2B6CB0"));
+        connectBtn = makeStyledButton("Connect", Color.parseColor("#2563EB"));
         connectBtn.setOnClickListener(v -> toggleConnect());
         btnRow.addView(connectBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         connCard.addView(btnRow);
-        panel.addView(connCard);
 
-        // Input Mode card
+        TextView tip = new TextView(this);
+        tip.setText("Keep your phone and Mac on the same Wi-Fi network (UDP :55888).");
+        tip.setTextColor(Color.parseColor("#8B949E"));
+        tip.setTextSize(11);
+        tip.setPadding(0, dp(10), 0, 0);
+        connCard.addView(tip);
+        leftCol.addView(connCard);
+
+        // Quick Launch Mode Card
         LinearLayout modeCard = makeCard();
-        modeCard.addView(makeCardTitle("Input Mode"));
-        LinearLayout modeRow = new LinearLayout(this);
-        modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        gamepadModeBtn = makeStyledButton("Gamepad", Color.parseColor("#2D3748"));
-        trackpadModeBtn = makeStyledButton("Trackpad", Color.parseColor("#2D3748"));
-        gamepadModeBtn.setOnClickListener(v -> setInputMode(false));
-        trackpadModeBtn.setOnClickListener(v -> setInputMode(true));
-        LinearLayout.LayoutParams gmParams = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        gmParams.rightMargin = dp(8);
-        modeRow.addView(gamepadModeBtn, gmParams);
-        modeRow.addView(trackpadModeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        modeCard.addView(modeRow);
-        refreshModeButtons();
-        panel.addView(modeCard);
+        modeCard.addView(makeCardTitle("Open Mode"));
 
-        // Themes card
+        LinearLayout launchRow = new LinearLayout(this);
+        launchRow.setOrientation(LinearLayout.HORIZONTAL);
+        launchGamepadBtn = makeStyledButton("🎮  Gamepad", Color.parseColor("#2563EB"));
+        launchGamepadBtn.setPadding(dp(12), dp(12), dp(12), dp(12));
+        launchGamepadBtn.setOnClickListener(v -> setInputMode(false));
+
+        launchTrackpadBtn = makeStyledButton("🖱  Trackpad", Color.parseColor("#21262D"));
+        launchTrackpadBtn.setPadding(dp(12), dp(12), dp(12), dp(12));
+        launchTrackpadBtn.setOnClickListener(v -> setInputMode(true));
+
+        LinearLayout.LayoutParams lgLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lgLp.rightMargin = dp(8);
+        launchRow.addView(launchGamepadBtn, lgLp);
+        launchRow.addView(launchTrackpadBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        modeCard.addView(launchRow);
+
+        // Keep references wired for existing refreshModeButtons()
+        gamepadModeBtn = launchGamepadBtn;
+        trackpadModeBtn = launchTrackpadBtn;
+
+        activeThemeBadge = new TextView(this);
+        activeThemeBadge.setText("Active layout: " + themeManager.getActiveTheme().name);
+        activeThemeBadge.setTextColor(Color.parseColor("#8B949E"));
+        activeThemeBadge.setTextSize(11);
+        activeThemeBadge.setPadding(0, dp(8), 0, 0);
+        modeCard.addView(activeThemeBadge);
+
+        leftCol.addView(modeCard);
+        columns.addView(leftCol, leftLp);
+
+        // RIGHT COLUMN: Themes Card
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+
         LinearLayout themeCard = makeCard();
+        ((LinearLayout.LayoutParams) themeCard.getLayoutParams()).topMargin = 0;
+
         LinearLayout themeHeader = new LinearLayout(this);
         themeHeader.setOrientation(LinearLayout.HORIZONTAL);
         themeHeader.setGravity(Gravity.CENTER_VERTICAL);
@@ -284,7 +362,8 @@ public class MainActivity extends Activity {
         themeTitle.setTypeface(Typeface.DEFAULT_BOLD);
         themeHeader.addView(themeTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button newThemeBtn = makeStyledButton("+ Custom Theme", Color.parseColor("#2F855A"));
+        Button newThemeBtn = makeStyledButton("+ Custom", Color.parseColor("#16A34A"));
+        newThemeBtn.setPadding(dp(12), dp(6), dp(12), dp(6));
         newThemeBtn.setOnClickListener(v -> openCustomThemeEditor(null));
         themeHeader.addView(newThemeBtn);
         themeCard.addView(themeHeader, thParams);
@@ -292,18 +371,19 @@ public class MainActivity extends Activity {
         themeListContainer = new LinearLayout(this);
         themeListContainer.setOrientation(LinearLayout.VERTICAL);
         themeCard.addView(themeListContainer);
-        panel.addView(themeCard);
+        rightCol.addView(themeCard);
 
-        refreshThemeList();
-
-        scroll.addView(panel, new FrameLayout.LayoutParams(
+        columns.addView(rightCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        page.addView(columns, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
-                dp(490), ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
-        panelParams.topMargin = dp(14);
-        panelParams.bottomMargin = dp(14);
-        menuOverlay.addView(scroll, panelParams);
+        refreshModeButtons();
+        refreshThemeList();
+
+        scroll.addView(page, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        menuOverlay.addView(scroll, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         root.addView(menuOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -743,19 +823,37 @@ public class MainActivity extends Activity {
 
     private void updateMenuPillText() {
         if (trackpadMode) {
-            menuToggleBtn.setText("☰  Trackpad");
+            menuToggleBtn.setText("⌂  Home · Trackpad");
         } else {
-            menuToggleBtn.setText("☰  " + themeManager.getActiveTheme().name);
+            menuToggleBtn.setText("⌂  Home · " + themeManager.getActiveTheme().name);
+        }
+        if (activeThemeBadge != null) {
+            activeThemeBadge.setText("Active layout: " + themeManager.getActiveTheme().name);
         }
     }
 
     private void openMenu() {
+        isOnHome = true;
         refreshThemeList();
+        refreshModeButtons();
+        updateMenuPillText();
         menuOverlay.setVisibility(View.VISIBLE);
     }
 
     private void closeMenu() {
+        isOnHome = false;
         menuOverlay.setVisibility(View.GONE);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (customEditorOverlay != null && customEditorOverlay.getVisibility() == View.VISIBLE) {
+            customEditorOverlay.setVisibility(View.GONE);
+        } else if (!isOnHome) {
+            openMenu();
+        } else {
+            super.onBackPressed();
+        }
     }
 
     private EditText makeDarkEditText(String hint, String initialText) {
@@ -866,10 +964,15 @@ public class MainActivity extends Activity {
     private void startSending(String ip) {
         running.set(true);
         connectBtn.setText("Disconnect");
-        connectBtn.setBackground(makeRoundedBg(Color.parseColor("#C53030"), Color.TRANSPARENT, dp(8), 0));
-        statusText.setText("Sending -> " + ip);
-        statusText.setTextColor(Color.parseColor("#68D391"));
-        statusDot.setBackground(makeRoundedBg(Color.parseColor("#68D391"), Color.TRANSPARENT, dp(5), 0));
+        connectBtn.setBackground(makeRoundedBg(Color.parseColor("#DC2626"), Color.TRANSPARENT, dp(8), 0));
+        statusText.setText("Connected -> " + ip);
+        statusText.setTextColor(Color.parseColor("#4ADE80"));
+        statusDot.setBackground(makeRoundedBg(Color.parseColor("#4ADE80"), Color.TRANSPARENT, dp(5), 0));
+        if (homeStatusText != null) {
+            homeStatusText.setText("Connected");
+            homeStatusText.setTextColor(Color.parseColor("#4ADE80"));
+            homeStatusDot.setBackground(makeRoundedBg(Color.parseColor("#4ADE80"), Color.TRANSPARENT, dp(5), 0));
+        }
 
         senderThread = new Thread(() -> {
             try (DatagramSocket sock = new DatagramSocket()) {
@@ -973,10 +1076,15 @@ public class MainActivity extends Activity {
             sendLock.notifyAll();
         }
         connectBtn.setText("Connect");
-        connectBtn.setBackground(makeRoundedBg(Color.parseColor("#2B6CB0"), Color.TRANSPARENT, dp(8), 0));
+        connectBtn.setBackground(makeRoundedBg(Color.parseColor("#2563EB"), Color.TRANSPARENT, dp(8), 0));
         statusText.setText("Disconnected");
-        statusText.setTextColor(Color.parseColor("#CBD5E0"));
-        statusDot.setBackground(makeRoundedBg(Color.parseColor("#9CA3AF"), Color.TRANSPARENT, dp(5), 0));
+        statusText.setTextColor(Color.parseColor("#8B949E"));
+        statusDot.setBackground(makeRoundedBg(Color.parseColor("#8B949E"), Color.TRANSPARENT, dp(5), 0));
+        if (homeStatusText != null) {
+            homeStatusText.setText("Disconnected");
+            homeStatusText.setTextColor(Color.parseColor("#C9D1D9"));
+            homeStatusDot.setBackground(makeRoundedBg(Color.parseColor("#8B949E"), Color.TRANSPARENT, dp(5), 0));
+        }
     }
 
     @Override

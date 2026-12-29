@@ -20,7 +20,7 @@ fi
 
 echo "Compiling PocketPad for arm64..."
 swiftc -O -target arm64-apple-macosx12.0 \
-  -framework Cocoa -framework Network -framework ApplicationServices \
+  -framework Cocoa -framework SwiftUI -framework Network -framework ApplicationServices \
   "$SCRIPT_DIR/main.swift" \
   -o "$APP_DIR/Contents/MacOS/PocketPad"
 

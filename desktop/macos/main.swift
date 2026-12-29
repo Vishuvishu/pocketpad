@@ -1,6 +1,7 @@
 import Cocoa
 import Network
 import ApplicationServices
+import SwiftUI
 
 struct GamepadPacket: Decodable {
     let lx: Double
@@ -379,13 +380,263 @@ final class InputInjector {
     }
 }
 
+final class PocketPadViewModel: ObservableObject {
+    @Published var isConnected = false
+    @Published var connectedEndpoint = ""
+    @Published var localIP = "127.0.0.1"
+    @Published var liveInput = "Idle"
+    @Published var isTrackpadActive = false
+    @Published var accessibilityGranted = false
+    @Published var sensitivity: Double = 18.0
+    @Published var lookMode: LookMode = .auto
+    @Published var copiedIP = false
+
+    var onSensitivityChange: ((Double) -> Void)?
+    var onLookModeChange: ((LookMode) -> Void)?
+    var onRequestAccessibility: (() -> Void)?
+
+    func copyIP() {
+        let firstIP = localIP.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? localIP
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(firstIP, forType: .string)
+        copiedIP = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            self?.copiedIP = false
+        }
+    }
+}
+
+struct PocketPadContentView: View {
+    @ObservedObject var model: PocketPadViewModel
+
+    private var modeDescription: String {
+        switch model.lookMode {
+        case .auto:
+            return "Switches automatically between cursor mode and 3D game look."
+        case .game3D:
+            return "Zero-snap locked delta look for Minecraft & 3D FPS games."
+        case .desktop:
+            return "Always moves the desktop cursor smoothly."
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            // Header
+            HStack(spacing: 12) {
+                if let icon = NSApp.applicationIconImage {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .frame(width: 44, height: 44)
+                        .cornerRadius(10)
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .fill(Color.accentColor.opacity(0.18))
+                            .frame(width: 44, height: 44)
+                        Image(systemName: "gamecontroller.fill")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("PocketPad")
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                    Text("Local Wi-Fi Gamepad & Trackpad Receiver")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                // Live status badge
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(model.isConnected ? Color.green : Color.orange)
+                        .frame(width: 8, height: 8)
+                    Text(model.isConnected ? "Connected" : "Waiting")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(model.isConnected ? Color.green : Color.orange)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(
+                    Capsule()
+                        .fill((model.isConnected ? Color.green : Color.orange).opacity(0.14))
+                )
+            }
+
+            // Connection Card
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Label("Connection", systemImage: "wifi")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Text("UDP :55888")
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.secondary.opacity(0.14)))
+                }
+
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Wi-Fi IP Address")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(model.localIP)
+                            .font(.system(size: 18, weight: .semibold, design: .monospaced))
+                            .textSelection(.enabled)
+                    }
+
+                    Spacer()
+
+                    Button {
+                        model.copyIP()
+                    } label: {
+                        Label(model.copiedIP ? "Copied" : "Copy IP", systemImage: model.copiedIP ? "checkmark" : "doc.on.doc")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                Divider()
+
+                HStack(spacing: 8) {
+                    Image(systemName: model.isConnected ? (model.isTrackpadActive ? "hand.draw.fill" : "gamecontroller.fill") : "waveform.path.ecg")
+                        .font(.caption)
+                        .foregroundStyle(model.isConnected ? Color.green : Color.secondary)
+                    Text(model.isConnected ? model.connectedEndpoint : "Open PocketPad on your phone and tap Auto-Find Desktop")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer()
+                }
+
+                Text(model.liveInput)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.primary.opacity(0.05))
+                    )
+            }
+            .padding(14)
+            .background(cardBackground)
+
+            // Controls Card
+            VStack(alignment: .leading, spacing: 12) {
+                Label("Controls", systemImage: "slider.horizontal.3")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack {
+                        Text("Look Sensitivity")
+                            .font(.callout.weight(.medium))
+                        Spacer()
+                        Text("\(Int(model.sensitivity.rounded()))")
+                            .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(
+                        value: Binding(
+                            get: { model.sensitivity },
+                            set: { value in
+                                model.sensitivity = value
+                                model.onSensitivityChange?(value)
+                            }
+                        ),
+                        in: 5...45
+                    )
+                }
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Look Mode")
+                        .font(.callout.weight(.medium))
+                    Picker("Look Mode", selection: Binding(
+                        get: { model.lookMode },
+                        set: { mode in
+                            model.lookMode = mode
+                            model.onLookModeChange?(mode)
+                        }
+                    )) {
+                        Text("Auto").tag(LookMode.auto)
+                        Text("3D Game").tag(LookMode.game3D)
+                        Text("Desktop").tag(LookMode.desktop)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+
+                    Text(modeDescription)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(14)
+            .background(cardBackground)
+
+            // Accessibility Permission Card
+            HStack(spacing: 12) {
+                Image(systemName: model.accessibilityGranted ? "checkmark.shield.fill" : "exclamationmark.triangle.fill")
+                    .font(.title3)
+                    .foregroundStyle(model.accessibilityGranted ? Color.green : Color.orange)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.accessibilityGranted ? "Accessibility Granted" : "Accessibility Permission Required")
+                        .font(.callout.weight(.semibold))
+                    Text(model.accessibilityGranted
+                         ? "Ready to inject keyboard, mouse & trackpad events."
+                         : "Needed so PocketPad can control cursor, keys & games.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+
+                if !model.accessibilityGranted {
+                    Button("Grant Access") {
+                        model.onRequestAccessibility?()
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+            }
+            .padding(12)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill((model.accessibilityGranted ? Color.green : Color.orange).opacity(0.08))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .strokeBorder((model.accessibilityGranted ? Color.green : Color.orange).opacity(0.26), lineWidth: 1)
+                    )
+            )
+        }
+        .padding(20)
+        .frame(width: 480)
+    }
+
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .fill(Color.primary.opacity(0.045))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.09), lineWidth: 1)
+            )
+    }
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: NSWindow!
-    private var statusLabel: NSTextField!
-    private var ipLabel: NSTextField!
-    private var permLabel: NSTextField!
-    private var liveLabel: NSTextField!
-    private var permButton: NSButton!
+    private let viewModel = PocketPadViewModel()
 
     private var listener: NWListener?
     private weak var activeConn: NWConnection?
@@ -399,7 +650,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let savedLook = UserDefaults.standard.integer(forKey: "look_mode")
         if let mode = LookMode(rawValue: savedLook) {
             injector.lookMode = mode
+            viewModel.lookMode = mode
         }
+        let savedSens = UserDefaults.standard.double(forKey: "look_sensitivity")
+        if savedSens >= 5 && savedSens <= 45 {
+            injector.sensitivity = savedSens
+            viewModel.sensitivity = savedSens
+        }
+
+        viewModel.onSensitivityChange = { [weak self] value in
+            self?.injector.sensitivity = value
+            UserDefaults.standard.set(value, forKey: "look_sensitivity")
+        }
+        viewModel.onLookModeChange = { [weak self] mode in
+            guard let self = self else { return }
+            self.injector.lookMode = mode
+            UserDefaults.standard.set(mode.rawValue, forKey: "look_mode")
+            if let conn = self.activeConn {
+                self.sendModeStatus(on: conn)
+            }
+        }
+        viewModel.onRequestAccessibility = { [weak self] in
+            self?.requestAccessibility()
+        }
+
         buildUI()
         injector.startLoop()
         startUDPListener()
@@ -418,89 +692,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func buildUI() {
+        let contentView = PocketPadContentView(model: viewModel)
+        let hostingView = NSHostingView(rootView: contentView)
+        let fitting = hostingView.fittingSize
+
         window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 460, height: 345),
+            contentRect: NSRect(x: 0, y: 0, width: max(480, fitting.width), height: fitting.height),
             styleMask: [.titled, .closable, .miniaturizable],
             backing: .buffered,
             defer: false
         )
         window.center()
         window.title = "PocketPad"
-
-        let root = NSView(frame: window.contentView!.bounds)
-        root.autoresizingMask = [.width, .height]
-
-        let title = NSTextField(labelWithString: "PocketPad — Desktop Receiver")
-        title.font = .boldSystemFont(ofSize: 16)
-        title.frame = NSRect(x: 20, y: 301, width: 420, height: 24)
-        root.addSubview(title)
-
-        ipLabel = NSTextField(labelWithString: "Wi-Fi IP: \(localIPAddresses())  |  UDP Port: 55888")
-        ipLabel.isSelectable = true
-        ipLabel.font = .monospacedSystemFont(ofSize: 12, weight: .medium)
-        ipLabel.frame = NSRect(x: 20, y: 270, width: 420, height: 22)
-        root.addSubview(ipLabel)
-
-        statusLabel = NSTextField(labelWithString: "Status: Waiting for PocketPad mobile app on port 55888...")
-        statusLabel.frame = NSRect(x: 20, y: 242, width: 420, height: 20)
-        root.addSubview(statusLabel)
-
-        liveLabel = NSTextField(labelWithString: "Input: Idle")
-        liveLabel.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        liveLabel.textColor = .secondaryLabelColor
-        liveLabel.frame = NSRect(x: 20, y: 216, width: 420, height: 20)
-        root.addSubview(liveLabel)
-
-        let sensTitle = NSTextField(labelWithString: "Look Sensitivity:")
-        sensTitle.frame = NSRect(x: 20, y: 176, width: 120, height: 20)
-        root.addSubview(sensTitle)
-
-        let slider = NSSlider(value: 18, minValue: 5, maxValue: 45, target: self, action: #selector(sensitivityChanged(_:)))
-        slider.frame = NSRect(x: 145, y: 174, width: 295, height: 22)
-        root.addSubview(slider)
-
-        let modeTitle = NSTextField(labelWithString: "Look Mode:")
-        modeTitle.frame = NSRect(x: 20, y: 136, width: 120, height: 20)
-        root.addSubview(modeTitle)
-
-        let modeSeg = NSSegmentedControl(labels: ["Auto", "3D Game", "Desktop"], trackingMode: .selectOne, target: self, action: #selector(lookModeChanged(_:)))
-        modeSeg.selectedSegment = injector.lookMode.rawValue
-        modeSeg.frame = NSRect(x: 145, y: 132, width: 295, height: 26)
-        root.addSubview(modeSeg)
-
-        permLabel = NSTextField(labelWithString: "Accessibility Permission: Checking...")
-        permLabel.frame = NSRect(x: 20, y: 88, width: 280, height: 22)
-        root.addSubview(permLabel)
-
-        permButton = NSButton(title: "Grant Permission", target: self, action: #selector(requestAccessibility))
-        permButton.bezelStyle = .rounded
-        permButton.frame = NSRect(x: 305, y: 83, width: 135, height: 30)
-        root.addSubview(permButton)
-
-        let hint = NSTextField(wrappingLabelWithString: "Tip: Use '3D Game' for zero-snap Minecraft camera look; 'Auto' switches automatically; 'Desktop' always moves cursor.")
-        hint.font = .systemFont(ofSize: 11)
-        hint.textColor = .secondaryLabelColor
-        hint.frame = NSRect(x: 20, y: 16, width: 420, height: 52)
-        root.addSubview(hint)
-
-        window.contentView = root
+        window.contentView = hostingView
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         refreshStatus()
-    }
-
-    @objc private func sensitivityChanged(_ sender: NSSlider) {
-        injector.sensitivity = sender.doubleValue
-    }
-
-    @objc private func lookModeChanged(_ sender: NSSegmentedControl) {
-        if let mode = LookMode(rawValue: sender.selectedSegment) {
-            injector.lookMode = mode
-            UserDefaults.standard.set(mode.rawValue, forKey: "look_mode")
-            if let conn = activeConn {
-                sendModeStatus(on: conn)
-            }
-        }
     }
 
     private func sendModeStatus(on conn: NWConnection) {
@@ -508,7 +715,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         conn.send(content: msg, completion: .contentProcessed({ _ in }))
     }
 
-    @objc private func requestAccessibility() {
+    private func requestAccessibility() {
         let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(opts)
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
@@ -518,15 +725,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func refreshStatus() {
-        let trusted = AXIsProcessTrusted()
-        permLabel.stringValue = trusted ? "Accessibility Permission: Granted ✓" : "Accessibility Permission: Required!"
-        permLabel.textColor = trusted ? .systemGreen : .systemRed
-        permButton.isHidden = trusted
-        ipLabel.stringValue = "Wi-Fi IP: \(localIPAddresses())  |  UDP Port: 55888"
+        viewModel.accessibilityGranted = AXIsProcessTrusted()
+        viewModel.localIP = localIPAddresses()
 
         if Date().timeIntervalSince(lastPacketTime) > 2.5 {
-            statusLabel.stringValue = "Status: Waiting for PocketPad mobile app on port 55888..."
-            statusLabel.textColor = .labelColor
+            viewModel.isConnected = false
+            viewModel.connectedEndpoint = ""
+            viewModel.liveInput = "Idle"
         }
     }
 
@@ -542,7 +747,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             listener.start(queue: .global(qos: .userInteractive))
             self.listener = listener
         } catch {
-            statusLabel.stringValue = "UDP Error: \(error.localizedDescription)"
+            viewModel.liveInput = "UDP Error: \(error.localizedDescription)"
         }
     }
 
@@ -565,9 +770,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         }
                         if now.timeIntervalSince(self.lastUIUpdate) > 0.065 {
                             self.lastUIUpdate = now
-                            self.statusLabel.stringValue = "Status: Connected (\(conn.endpoint))"
-                            self.statusLabel.textColor = .systemGreen
-                            self.liveLabel.stringValue = String(format: "Trackpad F:%d D:(%.1f, %.1f) P:%.1f Tap:%d Drag:%d", tp.fingers, tp.dx, tp.dy, tp.pinch, tp.tap, tp.drag)
+                            self.viewModel.isConnected = true
+                            self.viewModel.isTrackpadActive = true
+                            self.viewModel.connectedEndpoint = "Trackpad · \(conn.endpoint)"
+                            self.viewModel.liveInput = String(format: "F:%d  Δ(%.1f, %.1f)  Pinch:%.1f  Tap:%d  Drag:%d", tp.fingers, tp.dx, tp.dy, tp.pinch, tp.tap, tp.drag)
                         }
                     }
                 } else if let pkt = try? JSONDecoder().decode(GamepadPacket.self, from: data) {
@@ -582,9 +788,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         }
                         if now.timeIntervalSince(self.lastUIUpdate) > 0.065 {
                             self.lastUIUpdate = now
-                            self.statusLabel.stringValue = "Status: Connected (\(conn.endpoint))"
-                            self.statusLabel.textColor = .systemGreen
-                            self.liveLabel.stringValue = String(format: "L:(%.2f, %.2f) R:(%.2f, %.2f) D:(%.1f, %.1f) LT:%d RT:%d BTN:0x%X", pkt.lx, pkt.ly, pkt.rx, pkt.ry, pkt.dx ?? 0, pkt.dy ?? 0, pkt.lt, pkt.rt, pkt.btn)
+                            self.viewModel.isConnected = true
+                            self.viewModel.isTrackpadActive = false
+                            self.viewModel.connectedEndpoint = "Gamepad · \(conn.endpoint)"
+                            self.viewModel.liveInput = String(format: "L(%.2f,%.2f)  R(%.2f,%.2f)  LT:%d RT:%d  BTN:0x%X", pkt.lx, pkt.ly, pkt.rx, pkt.ry, pkt.lt, pkt.rt, pkt.btn)
                         }
                     }
                 }

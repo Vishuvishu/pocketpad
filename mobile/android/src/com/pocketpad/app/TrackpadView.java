@@ -19,9 +19,13 @@ public class TrackpadView extends View {
     private TrackpadListener listener;
 
     private final Paint bgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint surfacePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint gridDotPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint borderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint fingerHaloPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fingerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint hintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint subHintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     private final Object deltaLock = new Object();
     private float pendingDx = 0f;
@@ -48,18 +52,30 @@ public class TrackpadView extends View {
 
     public TrackpadView(Context context) {
         super(context);
-        bgPaint.setColor(Color.parseColor("#121418"));
+        bgPaint.setColor(Color.parseColor("#0D1117"));
 
-        borderPaint.setColor(Color.parseColor("#2D3748"));
+        surfacePaint.setColor(Color.parseColor("#131822"));
+        surfacePaint.setStyle(Paint.Style.FILL);
+
+        gridDotPaint.setColor(Color.parseColor("#1FFFFFFF"));
+        gridDotPaint.setStyle(Paint.Style.FILL);
+
+        borderPaint.setColor(Color.parseColor("#30363D"));
         borderPaint.setStyle(Paint.Style.STROKE);
-        borderPaint.setStrokeWidth(4f);
+        borderPaint.setStrokeWidth(3f);
 
-        fingerPaint.setColor(Color.parseColor("#664299E1"));
+        fingerHaloPaint.setColor(Color.parseColor("#3360A5FA"));
+        fingerHaloPaint.setStyle(Paint.Style.FILL);
+
+        fingerPaint.setColor(Color.parseColor("#AA60A5FA"));
         fingerPaint.setStyle(Paint.Style.FILL);
 
-        hintPaint.setColor(Color.parseColor("#4DFFFFFF"));
+        hintPaint.setColor(Color.parseColor("#66FFFFFF"));
         hintPaint.setTextAlign(Paint.Align.CENTER);
         hintPaint.setFakeBoldText(true);
+
+        subHintPaint.setColor(Color.parseColor("#47FFFFFF"));
+        subHintPaint.setTextAlign(Paint.Align.CENTER);
     }
 
     public void setTrackpadListener(TrackpadListener listener) {
@@ -85,18 +101,38 @@ public class TrackpadView extends View {
         canvas.drawRect(0, 0, w, h, bgPaint);
 
         float pad = 28f;
-        canvas.drawRoundRect(pad, pad, w - pad, h - pad, 28f, 28f, borderPaint);
+        float topPad = Math.max(pad, h * 0.14f);
+        float radius = 32f;
+        canvas.drawRoundRect(pad, topPad, w - pad, h - pad, radius, radius, surfacePaint);
+        canvas.drawRoundRect(pad, topPad, w - pad, h - pad, radius, radius, borderPaint);
 
-        hintPaint.setTextSize(Math.max(24f, Math.min(w, h) * 0.036f));
-        canvas.drawText("TRACKPAD MODE", w * 0.5f, h * 0.46f, hintPaint);
+        // Subtle dot-grid texture for tactile trackpad feel
+        float step = Math.max(48f, Math.min(w, h) * 0.085f);
+        for (float gx = pad + step; gx < w - pad - step * 0.5f; gx += step) {
+            for (float gy = topPad + step * 0.8f; gy < h - pad - step * 0.5f; gy += step) {
+                canvas.drawCircle(gx, gy, 2.2f, gridDotPaint);
+            }
+        }
 
-        hintPaint.setTextSize(Math.max(16f, Math.min(w, h) * 0.023f));
-        canvas.drawText("1F Move/Tap  •  2F Scroll/Right-Click/Pinch  •  3F+ Spaces & Mission Control",
-                w * 0.5f, h * 0.54f, hintPaint);
+        float centerY = (topPad + (h - pad)) * 0.5f;
+        hintPaint.setTextSize(Math.max(22f, Math.min(w, h) * 0.036f));
+        canvas.drawText(touchDots.isEmpty() ? "TRACKPAD" : gestureLabel(touchDots.size()), w * 0.5f, centerY - 6f, hintPaint);
+
+        subHintPaint.setTextSize(Math.max(14f, Math.min(w, h) * 0.022f));
+        canvas.drawText("1F Move / Tap  ·  2F Scroll / Right-Click / Pinch  ·  3F+ Spaces",
+                w * 0.5f, centerY + Math.max(26f, Math.min(w, h) * 0.045f), subHintPaint);
 
         for (TouchDot d : touchDots) {
-            canvas.drawCircle(d.x, d.y, 44f, fingerPaint);
+            canvas.drawCircle(d.x, d.y, 68f, fingerHaloPaint);
+            canvas.drawCircle(d.x, d.y, 34f, fingerPaint);
         }
+    }
+
+    private String gestureLabel(int count) {
+        if (isDragging) return "DRAGGING";
+        if (count == 1) return "MOVE · TAP";
+        if (count == 2) return "SCROLL · PINCH";
+        return "SPACES · EXPOSÉ";
     }
 
     @Override
