@@ -32,6 +32,7 @@ public class MainActivity extends Activity {
     private static final String PREFS = "pocketpad_prefs";
 
     private EditText ipInput;
+    private EditText pinInput;
     private Button connectBtn;
     private Button findBtn;
     private TextView statusText;
@@ -281,8 +282,15 @@ public class MainActivity extends Activity {
         ipInput = makeDarkEditText("Desktop Wi-Fi IP (e.g. 192.168.1.10)", prefs.getString("last_ip", ""));
         LinearLayout.LayoutParams ipParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ipParams.bottomMargin = dp(10);
+        ipParams.bottomMargin = dp(8);
         connCard.addView(ipInput, ipParams);
+
+        pinInput = makeDarkEditText("6-digit Pairing PIN (shown on Mac)", prefs.getString("pairing_pin", ""));
+        pinInput.setInputType(InputType.TYPE_CLASS_NUMBER);
+        LinearLayout.LayoutParams pinParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pinParams.bottomMargin = dp(10);
+        connCard.addView(pinInput, pinParams);
 
         LinearLayout btnRow = new LinearLayout(this);
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -951,17 +959,26 @@ public class MainActivity extends Activity {
             stopSending();
         } else {
             String ip = ipInput.getText().toString().trim();
+            String pin = pinInput.getText().toString().trim();
             if (ip.isEmpty()) {
                 statusText.setText("Enter Desktop IP first");
                 statusText.setTextColor(Color.parseColor("#FC8181"));
                 return;
             }
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("last_ip", ip).apply();
-            startSending(ip);
+            if (pin.length() != 6 || !pin.matches("\\d{6}")) {
+                statusText.setText("Enter the 6-digit PIN shown on Mac");
+                statusText.setTextColor(Color.parseColor("#FC8181"));
+                return;
+            }
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                    .putString("last_ip", ip)
+                    .putString("pairing_pin", pin)
+                    .apply();
+            startSending(ip, pin);
         }
     }
 
-    private void startSending(String ip) {
+    private void startSending(String ip, String pin) {
         running.set(true);
         connectBtn.setText("Disconnect");
         connectBtn.setBackground(makeRoundedBg(Color.parseColor("#DC2626"), Color.TRANSPARENT, dp(8), 0));
@@ -1016,7 +1033,8 @@ public class MainActivity extends Activity {
                             int tap = pendingTapFingers;
                             pendingTapFingers = 0;
                             int drag = trackpadDragging ? 1 : 0;
-                            sb.append("{\"tp\":1,\"fingers\":").append(fingers)
+                            sb.append("{\"pin\":\"").append(pin)
+                              .append("\",\"tp\":1,\"fingers\":").append(fingers)
                               .append(",\"dx\":").append(Math.round(dx * 100f) / 100f)
                               .append(",\"dy\":").append(Math.round(dy * 100f) / 100f)
                               .append(",\"pinch\":").append(Math.round(pinch * 100f) / 100f)
@@ -1028,7 +1046,8 @@ public class MainActivity extends Activity {
                             float dy = touchDelta[1] / density;
                             int curFlag = cursorOverride ? 1 : 0;
                             int lockFlag = (!cursorOverride && activeThemeLocksCamera) ? 1 : 0;
-                            sb.append("{\"lx\":").append(Math.round(lx * 1000f) / 1000f)
+                            sb.append("{\"pin\":\"").append(pin)
+                              .append("\",\"lx\":").append(Math.round(lx * 1000f) / 1000f)
                               .append(",\"ly\":").append(Math.round(ly * 1000f) / 1000f)
                               .append(",\"rx\":").append(Math.round(rx * 1000f) / 1000f)
                               .append(",\"ry\":").append(Math.round(ry * 1000f) / 1000f)
@@ -1053,7 +1072,7 @@ public class MainActivity extends Activity {
                     }
                 }
                 try {
-                    byte[] zero = "{\"lx\":0,\"ly\":0,\"rx\":0,\"ry\":0,\"dx\":0,\"dy\":0,\"lt\":0,\"rt\":0,\"btn\":0}"
+                    byte[] zero = ("{\"pin\":\"" + pin + "\",\"lx\":0,\"ly\":0,\"rx\":0,\"ry\":0,\"dx\":0,\"dy\":0,\"lt\":0,\"rt\":0,\"btn\":0}")
                             .getBytes(StandardCharsets.UTF_8);
                     sock.send(new DatagramPacket(zero, zero.length, addr, PORT));
                 } catch (Exception ignored) {}

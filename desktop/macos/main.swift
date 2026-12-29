@@ -1,9 +1,11 @@
 import Cocoa
 import Network
 import ApplicationServices
+import Security
 import SwiftUI
 
 struct GamepadPacket: Decodable {
+    let pin: String?
     let lx: Double
     let ly: Double
     let rx: Double
@@ -18,6 +20,7 @@ struct GamepadPacket: Decodable {
 }
 
 struct TrackpadPacket: Decodable {
+    let pin: String?
     let tp: Int
     let fingers: Int
     let dx: Double
@@ -25,6 +28,76 @@ struct TrackpadPacket: Decodable {
     let pinch: Double
     let tap: Int
     let drag: Int
+}
+
+enum SecurityHelpers {
+    static let maxPacketBytes = 1024
+
+    static func generatePairingPIN() -> String {
+        var value: UInt32 = 0
+        let status = SecRandomCopyBytes(kSecRandomDefault, MemoryLayout<UInt32>.size, &value)
+        if status == errSecSuccess {
+            return String(format: "%06u", value % 1_000_000)
+        }
+        return String(format: "%06u", UInt32.random(in: 0..<1_000_000))
+    }
+
+    static func constantTimeEquals(_ lhs: String, _ rhs: String) -> Bool {
+        let a = Array(lhs.utf8)
+        let b = Array(rhs.utf8)
+        guard a.count == b.count, !a.isEmpty else { return false }
+        var diff: UInt8 = 0
+        for i in 0..<a.count {
+            diff |= (a[i] ^ b[i])
+        }
+        return diff == 0
+    }
+
+    static func clampFinite(_ value: Double, min lower: Double, max upper: Double) -> Double {
+        guard value.isFinite else { return 0 }
+        return Swift.min(Swift.max(value, lower), upper)
+    }
+
+    static func isLocalNetworkEndpoint(_ endpoint: NWEndpoint) -> Bool {
+        guard case let .hostPort(host, _) = endpoint else { return false }
+        var raw: String
+        switch host {
+        case let .ipv4(addr):
+            raw = "\(addr)"
+        case let .ipv6(addr):
+            raw = "\(addr)"
+        case let .name(name, _):
+            raw = name
+        @unknown default:
+            return false
+        }
+
+        // Strip interface scope suffix (e.g. %en0)
+        if let pct = raw.firstIndex(of: "%") {
+            raw = String(raw[..<pct])
+        }
+        if raw.hasPrefix("::ffff:") {
+            raw = String(raw.dropFirst(7))
+        }
+
+        // Allow IPv6 loopback and link-local / ULA
+        let lower = raw.lowercased()
+        if lower == "::1" || lower.hasPrefix("fe80:") || lower.hasPrefix("fc") || lower.hasPrefix("fd") {
+            return true
+        }
+
+        let parts = raw.split(separator: ".").compactMap { Int($0) }
+        guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else {
+            return false
+        }
+        let a = parts[0], b = parts[1]
+        if a == 127 { return true }                          // loopback
+        if a == 10 { return true }                           // RFC1918 10.0.0.0/8
+        if a == 172 && (16...31).contains(b) { return true } // RFC1918 172.16.0.0/12
+        if a == 192 && b == 168 { return true }              // RFC1918 192.168.0.0/16
+        if a == 169 && b == 254 { return true }              // link-local
+        return false
+    }
 }
 
 enum LookMode: Int {
@@ -70,6 +143,7 @@ final class InputInjector {
     private var tpSwipeY: Double = 0
     private var tpSwipeFired = false
     private var tpPinchAcc: Double = 0
+    private var lastThreeFingerAction = Date.distantPast
 
     // macOS virtual keycodes
     private let keyW: CGKeyCode = 13
@@ -148,36 +222,43 @@ final class InputInjector {
             }
         }
 
+        let safeDx = SecurityHelpers.clampFinite(tp.dx, min: -180, max: 180)
+        let safeDy = SecurityHelpers.clampFinite(tp.dy, min: -180, max: 180)
+        let safePinch = SecurityHelpers.clampFinite(tp.pinch, min: -180, max: 180)
+        let safeFingers = max(0, min(5, tp.fingers))
+
         let scale = sensitivity / 18.0
-        switch tp.fingers {
+        switch safeFingers {
         case 0:
             tpSwipeX = 0
             tpSwipeY = 0
             tpSwipeFired = false
             tpPinchAcc = 0
         case 1:
-            if tp.dx != 0 || tp.dy != 0 {
-                applyMouseDelta(rawDx: tp.dx * scale * 1.4, rawDy: tp.dy * scale * 1.4, allowLockDetection: false)
+            if safeDx != 0 || safeDy != 0 {
+                applyMouseDelta(rawDx: safeDx * scale * 1.4, rawDy: safeDy * scale * 1.4, allowLockDetection: false)
             }
         case 2:
-            tpPinchAcc += tp.pinch
+            tpPinchAcc += safePinch
             if abs(tpPinchAcc) >= 22 {
                 // Cmd + '=' (keyCode 24) to zoom in, Cmd + '-' (keyCode 27) to zoom out
                 postModifiedKey(tpPinchAcc > 0 ? 24 : 27, flags: .maskCommand)
                 tpPinchAcc = 0
-            } else if tp.dx != 0 || tp.dy != 0 {
-                let vy = Int32((tp.dy * 2.5 * scale).rounded())
-                let vx = Int32((tp.dx * 2.5 * scale).rounded())
+            } else if safeDx != 0 || safeDy != 0 {
+                let vy = Int32((safeDy * 2.5 * scale).rounded())
+                let vx = Int32((safeDx * 2.5 * scale).rounded())
                 if vy != 0 || vx != 0 {
                     postPixelScroll(dy: vy, dx: vx)
                 }
             }
         default:
-            // 3+ fingers: dynamic macOS Mission Control / App Expose / Spaces swipe
-            tpSwipeX += tp.dx
-            tpSwipeY += tp.dy
-            if !tpSwipeFired && (abs(tpSwipeX) > 45 || abs(tpSwipeY) > 45) {
+            // 3+ fingers: dynamic macOS Mission Control / App Expose / Spaces swipe (rate-limited)
+            tpSwipeX += safeDx
+            tpSwipeY += safeDy
+            let now = Date()
+            if !tpSwipeFired && now.timeIntervalSince(lastThreeFingerAction) > 0.8 && (abs(tpSwipeX) > 45 || abs(tpSwipeY) > 45) {
                 tpSwipeFired = true
+                lastThreeFingerAction = now
                 if abs(tpSwipeX) > abs(tpSwipeY) {
                     // Ctrl + Left (123) / Right (124) -> Switch Space
                     postModifiedKey(tpSwipeX > 0 ? 123 : 124, flags: [.maskControl, .maskSecondaryFn, .maskNumericPad], modKey: keyCtrl)
@@ -224,21 +305,29 @@ final class InputInjector {
         } else if packetWantsLock && lookMode == .auto {
             lockedMode = true
         }
-        currentRX = abs(pkt.rx) > 0.08 ? pkt.rx : 0
-        currentRY = abs(pkt.ry) > 0.08 ? pkt.ry : 0
+        let safeLX = SecurityHelpers.clampFinite(pkt.lx, min: -1, max: 1)
+        let safeLY = SecurityHelpers.clampFinite(pkt.ly, min: -1, max: 1)
+        let safeRX = SecurityHelpers.clampFinite(pkt.rx, min: -1, max: 1)
+        let safeRY = SecurityHelpers.clampFinite(pkt.ry, min: -1, max: 1)
+        currentRX = abs(safeRX) > 0.08 ? safeRX : 0
+        currentRY = abs(safeRY) > 0.08 ? safeRY : 0
 
-        if let pdx = pkt.dx, let pdy = pkt.dy, (pdx != 0 || pdy != 0) {
-            let scale = sensitivity / 18.0
-            applyMouseDelta(rawDx: pdx * scale * 1.5, rawDy: pdy * scale * 1.5)
+        if let pdx = pkt.dx, let pdy = pkt.dy {
+            let safePdx = SecurityHelpers.clampFinite(pdx, min: -180, max: 180)
+            let safePdy = SecurityHelpers.clampFinite(pdy, min: -180, max: 180)
+            if safePdx != 0 || safePdy != 0 {
+                let scale = sensitivity / 18.0
+                applyMouseDelta(rawDx: safePdx * scale * 1.5, rawDy: safePdy * scale * 1.5)
+            }
         }
 
         var desiredKeys: Set<CGKeyCode> = []
-        if pkt.ly < -0.25 { desiredKeys.insert(keyW) }
-        if pkt.ly > 0.25  { desiredKeys.insert(keyS) }
-        if pkt.lx < -0.25 { desiredKeys.insert(keyA) }
-        if pkt.lx > 0.25  { desiredKeys.insert(keyD) }
+        if safeLY < -0.25 { desiredKeys.insert(keyW) }
+        if safeLY > 0.25  { desiredKeys.insert(keyS) }
+        if safeLX < -0.25 { desiredKeys.insert(keyA) }
+        if safeLX > 0.25  { desiredKeys.insert(keyD) }
 
-        if pkt.ly < -0.85 { desiredKeys.insert(keyCtrl) }
+        if safeLY < -0.85 { desiredKeys.insert(keyCtrl) }
 
         if (pkt.btn & (1 << 0)) != 0 { desiredKeys.insert(keySpace) } // A: Jump
         if (pkt.btn & (1 << 1)) != 0 { desiredKeys.insert(keyQ) }     // B: Drop
@@ -384,6 +473,8 @@ final class PocketPadViewModel: ObservableObject {
     @Published var isConnected = false
     @Published var connectedEndpoint = ""
     @Published var localIP = "127.0.0.1"
+    @Published var pairingPIN = "000000"
+    @Published var rejectedPackets = 0
     @Published var liveInput = "Idle"
     @Published var isTrackpadActive = false
     @Published var accessibilityGranted = false
@@ -394,6 +485,7 @@ final class PocketPadViewModel: ObservableObject {
     var onSensitivityChange: ((Double) -> Void)?
     var onLookModeChange: ((LookMode) -> Void)?
     var onRequestAccessibility: (() -> Void)?
+    var onRegeneratePIN: (() -> Void)?
 
     func copyIP() {
         let firstIP = localIP.split(separator: ",").first.map { $0.trimmingCharacters(in: .whitespaces) } ?? localIP
@@ -505,6 +597,40 @@ struct PocketPadContentView: View {
                 }
 
                 Divider()
+
+                HStack(alignment: .center, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Pairing PIN (enter once on phone)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(model.pairingPIN)
+                            .font(.system(size: 18, weight: .bold, design: .monospaced))
+                            .foregroundStyle(Color.green)
+                            .textSelection(.enabled)
+                    }
+
+                    Spacer()
+
+                    Button("New PIN") {
+                        model.onRegeneratePIN?()
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                Divider()
+
+                HStack(spacing: 8) {
+                    Image(systemName: "lock.shield.fill")
+                        .font(.caption)
+                        .foregroundStyle(Color.green)
+                    Text(model.rejectedPackets > 0
+                         ? "PIN & LAN protected · \(model.rejectedPackets) blocked"
+                         : "PIN & LAN protected · Zero cloud")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
 
                 HStack(spacing: 8) {
                     Image(systemName: model.isConnected ? (model.isTrackpadActive ? "hand.draw.fill" : "gamecontroller.fill") : "waveform.path.ecg")
@@ -641,12 +767,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var listener: NWListener?
     private weak var activeConn: NWConnection?
     private let injector = InputInjector()
+    private var pairingPIN: String = "000000"
     private var lastPacketTime = Date.distantPast
     private var lastUIUpdate = Date.distantPast
     private var lastModeSync = Date.distantPast
     private var permTimer: Timer?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let savedPIN = UserDefaults.standard.string(forKey: "pairing_pin"), savedPIN.count == 6 {
+            pairingPIN = savedPIN
+        } else {
+            pairingPIN = SecurityHelpers.generatePairingPIN()
+            UserDefaults.standard.set(pairingPIN, forKey: "pairing_pin")
+        }
+        viewModel.pairingPIN = pairingPIN
+
         let savedLook = UserDefaults.standard.integer(forKey: "look_mode")
         if let mode = LookMode(rawValue: savedLook) {
             injector.lookMode = mode
@@ -672,6 +807,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         viewModel.onRequestAccessibility = { [weak self] in
             self?.requestAccessibility()
+        }
+        viewModel.onRegeneratePIN = { [weak self] in
+            guard let self = self else { return }
+            self.pairingPIN = SecurityHelpers.generatePairingPIN()
+            UserDefaults.standard.set(self.pairingPIN, forKey: "pairing_pin")
+            self.viewModel.pairingPIN = self.pairingPIN
+            self.viewModel.isConnected = false
+            self.viewModel.connectedEndpoint = ""
+            self.injector.releaseAll()
         }
 
         buildUI()
@@ -754,11 +898,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func receiveLoop(on conn: NWConnection) {
         conn.receiveMessage { [weak self] data, _, _, error in
             guard let self = self else { return }
-            if let data = data, !data.isEmpty {
+            // Restrict to local Wi-Fi / LAN / loopback and cap packet size
+            guard SecurityHelpers.isLocalNetworkEndpoint(conn.endpoint) else {
+                conn.cancel()
+                return
+            }
+
+            if let data = data, !data.isEmpty, data.count <= SecurityHelpers.maxPacketBytes {
                 if let str = String(data: data, encoding: .utf8), str == "DISCOVER_POCKETPAD" {
-                    let reply = "POCKETPAD_OK:\(Host.current().localizedName ?? "Mac")".data(using: .utf8)
+                    let reply = "POCKETPAD_OK:Mac".data(using: .utf8)
                     conn.send(content: reply, completion: .contentProcessed({ _ in }))
                 } else if let tp = try? JSONDecoder().decode(TrackpadPacket.self, from: data) {
+                    guard let providedPin = tp.pin,
+                          SecurityHelpers.constantTimeEquals(providedPin, self.pairingPIN) else {
+                        DispatchQueue.main.async {
+                            self.viewModel.rejectedPackets += 1
+                        }
+                        if error == nil { self.receiveLoop(on: conn) }
+                        return
+                    }
                     DispatchQueue.main.async {
                         let now = Date()
                         self.activeConn = conn
@@ -777,6 +935,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         }
                     }
                 } else if let pkt = try? JSONDecoder().decode(GamepadPacket.self, from: data) {
+                    guard let providedPin = pkt.pin,
+                          SecurityHelpers.constantTimeEquals(providedPin, self.pairingPIN) else {
+                        DispatchQueue.main.async {
+                            self.viewModel.rejectedPackets += 1
+                        }
+                        if error == nil { self.receiveLoop(on: conn) }
+                        return
+                    }
                     DispatchQueue.main.async {
                         let now = Date()
                         self.activeConn = conn
